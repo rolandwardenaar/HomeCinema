@@ -1,0 +1,196 @@
+@page "/scannen"
+@inject LibraryScanner Scanner
+@inject IConfiguration Configuration
+@implements IDisposable
+
+<PageTitle>Scannen</PageTitle>
+
+<h1>Scannen</h1>
+<p class="lead">
+    HomeCinema loopt alle submappen van de bibliotheek door. Per videobestand leest het de mapnaam,
+    het bestandstype, de bestandsnaam en de EXIF uit het bestand zelf. Daarna zoekt het film of serie,
+    afbeelding, genre, score, jaar, kijkwijzer, plot en tags op bij The Movie Database.
+</p>
+
+<section class="panel">
+    <label for="root">Map</label>
+    <input id="root" type="text" @bind="root" disabled="@busy" />
+    <div class="row" style="margin-top: .8rem">
+        <button class="btn" disabled="@busy" @onclick="StartScan">Scan starten</button>
+        @if (busy)
+        {
+            <button class="btn quiet" @onclick="Cancel">Stoppen</button>
+        }
+    </div>
+    @if (!string.IsNullOrWhiteSpace(status))
+    {
+        <p class="small muted">@status</p>
+    }
+    @if (!ScannerConfigured)
+    {
+        <p class="small muted">The Movie Database is nog niet ingesteld. Zet de omgevingsvariabele Tmdb__ReadToken voordat je titels opslaat. Het token hoort niet in appsettings.</p>
+    }
+</section>
+
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <p class="error">@error</p>
+}
+
+@if (saved is not null)
+{
+    <section class="panel">
+        <h2>Zaal bijgewerkt</h2>
+        <p class="muted">@saved.Value.Files bestanden gekoppeld aan @saved.Value.Titles titels. EXIF uit elk bestand is mee opgeslagen.</p>
+        <p><a class="btn" href="/">Naar de bibliotheek</a></p>
+    </section>
+}
+
+@if (rows.Count > 0 && saved is null)
+{
+    <section class="panel">
+        <div class="row" style="justify-content: space-between">
+            <p class="muted">@rows.Count(row => row.Include && row.Chosen is not null) klaar om op te slaan.</p>
+            <button class="btn" disabled="@(busy || !rows.Any(row => row.Include && row.Chosen is not null))" @onclick="Save">Zet in bibliotheek</button>
+        </div>
+        @foreach (var row in rows)
+        {
+            <article class="file">
+                <h3>@row.Group.Title</h3>
+                <p class="small muted">
+                    @(row.Group.Kind == "tv" ? "Serie" : row.Group.Kind == "movie" ? "Film" : "Onbekend")
+                    @(row.Group.Year is null ? "" : $" · {row.Group.Year}")
+                    · @row.Group.Files.Count bestanden
+                </p>
+                <ul>
+                    @foreach (var file in row.Group.Files.Take(8))
+                    {
+                        <li class="small">
+                            <div>@file.FullPath</div>
+                            @if (file.Exif.HasSignal)
+                            {
+                                <div class="exif">EXIF uit bestand: @ExifLine(file.Exif)</div>
+                            }
+                            else
+                            {
+                                <div class="muted">Geen EXIF in dit bestand. Titel komt uit map en bestandsnaam.</div>
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (row.Group.Candidates.Count == 0)
+                {
+                    <p class="small muted">Geen TMDB-treffer. Controleer het token of de titel.</p>
+                }
+                else
+                {
+                    <label>
+                        <input type="checkbox" @bind="row.Include" /> Meenemen
+                    </label>
+                    @for (var index = 0; index < row.Group.Candidates.Count; index++)
+                    {
+                        var pick = index;
+                        var hit = row.Group.Candidates[pick];
+                        <label class="pick">
+                            <input type="radio" name="@row.Group.Key" checked="@(row.Pick == pick)" @onchange="() => row.Pick = pick" />
+                            <span>@hit.Title @(hit.Year is null ? "" : $"({hit.Year})") · @(hit.MediaType == "tv" ? "serie" : "film") · @hit.Score.ToString("0.00")</span>
+                        </label>
+                    }
+                }
+            </article>
+        }
+    </section>
+}
+
+@code {
+    private string root = "";
+    private string status = "";
+    private string? error;
+    private bool busy;
+    private bool ScannerConfigured;
+    private (int Titles, int Files)? saved;
+    private List<ReviewRow> rows = [];
+    private CancellationTokenSource? cts;
+
+    protected override void OnInitialized()
+    {
+        root = Configuration["Library:Root"] ?? @"Z:\Speelfilms";
+        ScannerConfigured = !string.IsNullOrWhiteSpace(Configuration["Tmdb:ReadToken"]) ||
+            !string.IsNullOrWhiteSpace(Configuration["TMDB_READ_TOKEN"]);
+    }
+
+    private async Task StartScan()
+    {
+        busy = true;
+        error = null;
+        saved = null;
+        rows = [];
+        cts?.Dispose();
+        cts = new CancellationTokenSource();
+        try
+        {
+            var progress = new Progress<string>(message =>
+            {
+                status = message;
+                _ = InvokeAsync(StateHasChanged);
+            });
+            var groups = await Scanner.ScanAsync(root.Trim(), progress, cts.Token);
+            rows = groups.Select(group => new ReviewRow(group)).ToList();
+            var files = rows.Sum(row => row.Group.Files.Count);
+            var withExif = rows.Sum(row => row.Group.Files.Count(file => file.Exif.HasSignal));
+            status = $"{rows.Count} titels, {files} bestanden, {withExif} met EXIF uit het bestand.";
+        }
+        catch (OperationCanceledException)
+        {
+            status = "Scan gestopt.";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task Save()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            cts?.Dispose();
+            cts = new CancellationTokenSource();
+            var picks = rows
+                .Where(row => row.Include && row.Chosen is not null)
+                .Select(row => (row.Group, row.Chosen!));
+            saved = await Scanner.SaveAsync(picks, cts.Token);
+            status = "Opgeslagen.";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void Cancel() => cts?.Cancel();
+
+    public void Dispose() => cts?.Dispose();
+
+    private static string ExifLine(ExifFacts facts) =>
+        string.Join(" · ", new[] { facts.Title, facts.DateTaken, facts.Comment, facts.Make, facts.Model }.Where(value => !string.IsNullOrWhiteSpace(value)));
+
+    private sealed class ReviewRow(ScanGroup group)
+    {
+        public ScanGroup Group { get; } = group;
+        public bool Include { get; set; } = group.Best is { Score: >= 0.62 };
+        public int Pick { get; set; }
+        public TmdbHit? Chosen =>
+            Group.Candidates.Count == 0 ? null : Group.Candidates[Math.Clamp(Pick, 0, Group.Candidates.Count - 1)];
+    }
+}

@@ -1,0 +1,161 @@
+@page "/titel/{Id:guid}"
+@inject IDbContextFactory<CinemaDb> Databases
+@inject NavigationManager Navigation
+
+<PageTitle>@(title?.Title ?? "Titel")</PageTitle>
+
+@if (missing)
+{
+    <h1>Titel niet gevonden</h1>
+    <p><a href="/">Terug naar de bibliotheek</a></p>
+}
+else if (title is null)
+{
+    <p class="muted">Laden…</p>
+}
+else
+{
+    <article class="hero">
+        @if (Poster(title.PosterPath, "w500") is { } poster)
+        {
+            <img src="@poster" alt="" />
+        }
+        else
+        {
+            <div class="poster-fallback">@title.Title</div>
+        }
+        <div>
+            <p class="small" style="color: var(--primary)">@(title.MediaType == "tv" ? "Serie" : "Film")</p>
+            <h1>@title.Title</h1>
+            @if (!string.IsNullOrWhiteSpace(title.OriginalTitle) && title.OriginalTitle != title.Title)
+            {
+                <p class="muted">@title.OriginalTitle</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(title.Tagline))
+            {
+                <p>@title.Tagline</p>
+            }
+            <ul class="chips">
+                @if (title.Year is not null) { <li>@title.Year</li> }
+                @if (title.RuntimeMinutes is not null) { <li>@title.RuntimeMinutes min</li> }
+                @if (title.Rating is not null) { <li>@title.Rating.Value.ToString("0.0") / 10</li> }
+                @if (!string.IsNullOrWhiteSpace(title.Certification)) { <li>@title.Certification</li> }
+                @foreach (var genre in Genres(title.GenresJson)) { <li>@genre</li> }
+            </ul>
+            <p>@title.Overview</p>
+            @if (Keywords(title.KeywordsJson).Count > 0)
+            {
+                <p class="small muted">Tags: @string.Join(", ", Keywords(title.KeywordsJson))</p>
+            }
+        </div>
+    </article>
+
+    <section class="panel">
+        <h2>Bestanden</h2>
+        @if (title.Files.Count == 0)
+        {
+            <p class="muted">Nog geen bestand gekoppeld.</p>
+        }
+        else
+        {
+            @foreach (var file in title.Files.OrderBy(item => item.Season).ThenBy(item => item.Episode).ThenBy(item => item.FullPath))
+            {
+                <div class="file">
+                    <p>@file.FileName</p>
+                    <p class="small muted">@file.FullPath</p>
+                    <p class="small muted">
+                        @Episode(file.Season, file.Episode)
+                        @file.Extension.ToUpperInvariant()
+                        · @file.SizeBytes.ToString("N0") bytes
+                    </p>
+                    @if (!string.IsNullOrWhiteSpace(file.ExifTitle) || !string.IsNullOrWhiteSpace(file.ExifDate) || !string.IsNullOrWhiteSpace(file.ExifComment))
+                    {
+                        <p class="small exif">EXIF uit bestand: @string.Join(" · ", new[] { file.ExifTitle, file.ExifDate, file.ExifComment, file.ExifMake, file.ExifModel }.Where(value => !string.IsNullOrWhiteSpace(value)))</p>
+                    }
+                    else
+                    {
+                        <p class="small muted">Geen EXIF in dit bestand.</p>
+                    }
+                </div>
+            }
+        }
+    </section>
+
+    <section class="panel">
+        @if (!confirm)
+        {
+            <button class="btn quiet" @onclick="() => confirm = true">Titel verwijderen</button>
+        }
+        else
+        {
+            <p>Alleen deze titel uit de bibliotheek halen? De bestanden op schijf blijven staan.</p>
+            <div class="row">
+                <button class="btn" @onclick="Remove">Bevestig</button>
+                <button class="btn quiet" @onclick="() => confirm = false">Annuleer</button>
+            </div>
+        }
+        @if (!string.IsNullOrWhiteSpace(error))
+        {
+            <p class="error">@error</p>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private TitleRecord? title;
+    private bool missing;
+    private bool confirm;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await Databases.CreateDbContextAsync();
+        title = await db.Titles.AsNoTracking().Include(item => item.Files).FirstOrDefaultAsync(item => item.Id == Id);
+        missing = title is null;
+    }
+
+    private async Task Remove()
+    {
+        try
+        {
+            await using var db = await Databases.CreateDbContextAsync();
+            var row = await db.Titles.FirstOrDefaultAsync(item => item.Id == Id);
+            if (row is null)
+            {
+                missing = true;
+                return;
+            }
+
+            db.Titles.Remove(row);
+            await db.SaveChangesAsync();
+            Navigation.NavigateTo("/");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private static string? Poster(string? path, string size) =>
+        string.IsNullOrWhiteSpace(path) ? null : $"https://image.tmdb.org/t/p/{size}{path}";
+
+    private static List<string> Genres(string json) => Read(json);
+    private static List<string> Keywords(string json) => Read(json);
+
+    private static List<string> Read(string json)
+    {
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    private static string Episode(int? season, int? episode) =>
+        season is null && episode is null ? "" : $"S{season:00}E{episode:00} · ";
+}

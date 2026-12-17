@@ -1,0 +1,71 @@
+@page "/"
+@inject IDbContextFactory<CinemaDb> Databases
+
+<PageTitle>Bibliotheek</PageTitle>
+
+<h1>Bibliotheek</h1>
+<p class="lead">Films en series van Z:\Speelfilms, gekoppeld aan The Movie Database.</p>
+
+@if (titles is null)
+{
+    <p class="muted">Bibliotheek laden…</p>
+}
+else if (titles.Count == 0)
+{
+    <section class="panel">
+        <h2>Nog leeg</h2>
+        <p class="muted">Scan de map om titels, EXIF uit de bestanden en TMDB-gegevens binnen te halen.</p>
+        <p><a class="btn" href="/scannen">Naar scannen</a></p>
+    </section>
+}
+else
+{
+    <p class="muted">@titles.Count(item => item.MediaType == "movie") films · @titles.Count(item => item.MediaType == "tv") series · @titles.Sum(item => item.Files) bestanden</p>
+    <div class="grid">
+        @foreach (var title in titles)
+        {
+            <a class="card" href="@($"/titel/{title.Id}")">
+                @if (Poster(title.PosterPath) is { } poster)
+                {
+                    <img src="@poster" alt="" />
+                }
+                else
+                {
+                    <div class="poster-fallback">@title.Title</div>
+                }
+                <div>
+                    <strong>@title.Title</strong>
+                    <span class="small muted">
+                        @(title.MediaType == "tv" ? "Serie" : "Film")
+                        @(title.Year is null ? "" : $" · {title.Year}")
+                        · @title.Files
+                    </span>
+                </div>
+            </a>
+        }
+    </div>
+}
+
+@code {
+    private List<TitleCard>? titles;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await Databases.CreateDbContextAsync();
+        titles = await db.Titles.AsNoTracking()
+            .OrderByDescending(item => item.UpdatedAt)
+            .Select(item => new TitleCard(
+                item.Id,
+                item.Title,
+                item.MediaType,
+                item.Year,
+                item.PosterPath,
+                item.Files.Count))
+            .ToListAsync();
+    }
+
+    private static string? Poster(string? path) =>
+        string.IsNullOrWhiteSpace(path) ? null : $"https://image.tmdb.org/t/p/w342{path}";
+
+    private sealed record TitleCard(Guid Id, string Title, string MediaType, int? Year, string? PosterPath, int Files);
+}

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/HomeCinema/HomeCinema.csproj" />
+  <Project Path="tests/HomeCinema.Tests/HomeCinema.Tests.csproj" />
+</Solution>

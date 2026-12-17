@@ -1,0 +1,35 @@
+# HomeCinema
+
+Bibliotheek voor speelfilms en series. Blazor Server op .NET 11, SQLite, The Movie Database.
+
+De bestanden blijven op schijf, standaard in `Z:\Speelfilms`. Tijdens het scannen opent HomeCinema elk videobestand en leest EXIF, QuickTime- of Matroska-tags uit dat bestand. Mapnaam, bestandstype en bestandsnaam vullen aan wat er niet in de metadata staat. Daarna zoekt de app film of serie, afbeelding, genre, score, jaar, kijkwijzer, plot en tags op.
+
+## Starten
+
+```bash
+dotnet run --project src/HomeCinema
+```
+
+De app draait op http://localhost:7001. De database is `homecinema.db` naast de werkmap.
+
+## The Movie Database
+
+Het lees-token hoort niet in de repository. Zet het alleen op je eigen machine:
+
+```bash
+set Tmdb__ReadToken=plak-hier-het-token
+dotnet run --project src/HomeCinema
+```
+
+Op PowerShell: `$env:Tmdb__ReadToken = "plak-hier-het-token"`.
+
+`appsettings.json` houdt `Tmdb:ReadToken` leeg. Staat het token ergens publiek, maak dan een nieuw token aan in je TMDB-account en gebruik dat.
+
+## Scannen
+
+1. Open Scannen.
+2. Laat de map op `Z:\Speelfilms` staan, of wijs een andere map aan.
+3. Start de scan. Per bestand zie je of er EXIF uit het bestand kwam.
+4. Kies de juiste TMDB-titel en zet de selectie in de bibliotheek.
+
+Ondersteunde video: mkv, mp4, avi, m4v, wmv, mov, ts, m2ts, mpg, mpeg, webm, iso, vob, m2v, flv, divx. Samples en trailers worden overgeslagen. MKV heeft vaak geen EXIF; dan blijven map en bestandsnaam leidend. JPEG-EXIF, QuickTime (`©nam`, `©day`) en Matroska-tags (`TITLE`, `DATE`, `COMMENT`) worden wel uit het bestand gelezen.

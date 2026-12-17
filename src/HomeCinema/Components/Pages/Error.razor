@@ -1,0 +1,26 @@
+@page "/Error"
+
+<PageTitle>Fout</PageTitle>
+
+<h1>Er ging iets mis</h1>
+<p class="muted">De pagina kon niet worden geladen. Probeer het opnieuw.</p>
+
+@if (ShowRequestId)
+{
+    <p class="small muted">Verzoek: <code>@RequestId</code></p>
+}
+
+@code {
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    [PersistentState]
+    public string? RequestId { get; set; }
+
+    private bool ShowRequestId => !string.IsNullOrEmpty(RequestId);
+
+    protected override void OnInitialized()
+    {
+        RequestId ??= System.Diagnostics.Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+    }
+}
