@@ -12,7 +12,14 @@ public sealed record ParsedName(
     string Kind,
     int? Season,
     int? Episode,
-    bool WeakTitle);
+    bool WeakTitle,
+    IReadOnlyList<string>? Alternatives = null,
+    string? EpisodeTitle = null)
+{
+    /// <summary>The chosen title first, then other usable titles (file name, folder name, EXIF) to try when searching.</summary>
+    public IReadOnlyList<string> SearchTitles =>
+        NameParser.DistinctTitles([Title, .. Alternatives ?? []]);
+}
 
 public static partial class NameParser
 {
@@ -68,6 +75,15 @@ public static partial class NameParser
         }
 
         var folderName = meaningful.Count == 0 ? "" : meaningful[^1];
+        // "Firefly Season 1" names the series and the season at once.
+        var folderTitleSource = folderName;
+        var folderSeries = SeasonSuffix().Match(folderName.Trim());
+        if (folderSeries.Success)
+        {
+            seasonFromFolder = int.Parse(folderSeries.Groups[2].Value);
+            folderTitleSource = folderSeries.Groups[1].Value;
+        }
+
         var stem = Path.GetFileNameWithoutExtension(fileName);
         var episode = EpisodeToken().Match(stem);
         if (!episode.Success)
@@ -75,14 +91,16 @@ public static partial class NameParser
 
         int? seasonNumber = episode.Success ? int.Parse(episode.Groups[1].Value) : seasonFromFolder;
         int? episodeNumber = episode.Success ? int.Parse(episode.Groups[2].Value) : null;
-        var fileClean = CleanRelease(stem);
-        var folderClean = string.IsNullOrWhiteSpace(folderName)
+        // With an episode token the series name is in front of it and the episode name behind it.
+        var fileClean = episode.Success ? CleanRelease(stem[..episode.Index]) : CleanRelease(stem);
+        var episodeTitle = episode.Success ? EpisodeTitleAfter(stem[(episode.Index + episode.Length)..]) : null;
+        var folderClean = string.IsNullOrWhiteSpace(folderTitleSource)
             ? (Title: "", Year: (int?)null)
-            : CleanRelease(folderName);
+            : CleanRelease(folderTitleSource);
 
         var title = fileClean.Title;
         var year = fileClean.Year ?? folderClean.Year;
-        if (IsWeak(title) && !IsWeak(folderClean.Title))
+        if ((IsWeak(title) || IsAbbreviationOf(title, folderClean.Title)) && !IsWeak(folderClean.Title))
         {
             title = folderClean.Title;
             year = fileClean.Year ?? folderClean.Year;
@@ -101,7 +119,20 @@ public static partial class NameParser
             ? "tv"
             : year is not null ? "movie" : "unknown";
 
-        return new ParsedName(normalized, folderName, fileName, extension, title.Trim(), year, kind, seasonNumber, episodeNumber, IsWeak(title));
+        return new ParsedName(normalized, folderName, fileName, extension, title.Trim(), year, kind, seasonNumber, episodeNumber, IsWeak(title),
+            DistinctTitles([fileClean.Title, folderClean.Title]).Where(item => !string.Equals(Compact(item), Compact(title), StringComparison.Ordinal)).ToList(),
+            episodeTitle);
+    }
+
+    // Everything from the first release marker on (resolution, source, codec) is not part of the episode name.
+    private static string? EpisodeTitleAfter(string text)
+    {
+        var spaced = Dots().Replace(text, " ");
+        var marker = ReleaseMarker().Match(spaced);
+        if (marker.Success)
+            spaced = spaced[..marker.Index];
+        var cleaned = CleanRelease(spaced).Title;
+        return IsWeak(cleaned) ? null : cleaned;
     }
 
     public static ParsedName ApplyExif(ParsedName parsed, ExifFacts exif)
@@ -109,19 +140,41 @@ public static partial class NameParser
         var title = parsed.Title;
         var year = parsed.Year;
         var weak = parsed.WeakTitle;
+        var alternatives = parsed.Alternatives;
         if (!string.IsNullOrWhiteSpace(exif.Title))
         {
             var cleaned = CleanRelease(exif.Title);
             if (!IsWeak(cleaned.Title) && (weak || cleaned.Title.Length > title.Length))
             {
+                alternatives = [.. alternatives ?? [], title];
                 title = cleaned.Title;
                 year ??= cleaned.Year;
                 weak = false;
             }
+            else if (!IsWeak(cleaned.Title))
+            {
+                alternatives = [.. alternatives ?? [], cleaned.Title];
+            }
         }
 
         year ??= YearIn(exif.DateTaken);
-        return parsed with { Title = title, Year = year, WeakTitle = weak };
+        return parsed with { Title = title, Year = year, WeakTitle = weak, Alternatives = alternatives };
+    }
+
+    /// <summary>Removes weak, empty and repeated (ignoring case and punctuation) titles, keeping the first of each.</summary>
+    internal static List<string> DistinctTitles(IEnumerable<string> titles)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<string>();
+        foreach (var title in titles)
+        {
+            var trimmed = title.Trim();
+            if (trimmed.Length == 0 || IsWeak(trimmed) || !seen.Add(Compact(trimmed)))
+                continue;
+            result.Add(trimmed);
+        }
+
+        return result;
     }
 
     public static (string Title, int? Year) CleanRelease(string raw)
@@ -232,6 +285,23 @@ public static partial class NameParser
         return trimmed.Length < 2 || WeakTitle().IsMatch(trimmed);
     }
 
+    // Scene file names like "dmd-40yearoldv-cd1" are squashed fragments of the real title that sits in the folder name.
+    private static bool IsAbbreviationOf(string fileTitle, string folderTitle)
+    {
+        if (fileTitle.Any(char.IsWhiteSpace))
+            return false;
+
+        var folderCompact = Compact(folderTitle);
+        if (folderCompact.Length == 0 || folderCompact == Compact(fileTitle))
+            return false;
+
+        return NonAlphanumeric().Split(fileTitle).Any(token =>
+            token.Length >= 4 && folderCompact.Contains(token, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string Compact(string value) =>
+        NonAlphanumeric().Replace(value, "").ToLowerInvariant();
+
     private static string Normalize(string value) =>
         Whitespace().Replace(value.ToLowerInvariant(), " ").Trim();
 
@@ -240,6 +310,9 @@ public static partial class NameParser
 
     [GeneratedRegex(@"^(?:season|seizoen|staffel|serie|s)\s*0*(\d{1,2})$", RegexOptions.IgnoreCase)]
     private static partial Regex SeasonFolder();
+
+    [GeneratedRegex(@"^(.+?)[\s._-]+(?:season|seizoen|staffel|series)\s*0*(\d{1,2})$", RegexOptions.IgnoreCase)]
+    private static partial Regex SeasonSuffix();
 
     [GeneratedRegex(@"\bS(\d{1,2})\s*E(\d{1,3})\b", RegexOptions.IgnoreCase)]
     private static partial Regex EpisodeToken();
@@ -252,6 +325,9 @@ public static partial class NameParser
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
+
+    [GeneratedRegex(@"[^\p{L}\p{Nd}]+")]
+    private static partial Regex NonAlphanumeric();
 
     [GeneratedRegex(@"\((19\d{2}|20\d{2})\)")]
     private static partial Regex ParenYear();

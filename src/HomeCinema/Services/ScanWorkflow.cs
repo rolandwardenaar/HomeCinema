@@ -51,6 +51,16 @@ public sealed class GroupEntry
         get { lock (gate) return year; }
     }
 
+    /// <summary>The group title first, then the other names its files suggest (file name, folder name, EXIF).</summary>
+    public IReadOnlyList<string> SearchTitles
+    {
+        get
+        {
+            lock (gate)
+                return NameParser.DistinctTitles([title, .. files.SelectMany(file => file.Name.SearchTitles)]);
+        }
+    }
+
     public IReadOnlyList<ScannedFile> Files
     {
         get { lock (gate) return files.ToArray(); }
@@ -325,7 +335,7 @@ public sealed class ScanWorkflow(LibraryScanner scanner, TmdbClient tmdb) : IDis
                 Touch();
                 try
                 {
-                    next.Complete(await tmdb.SearchAsync(next.Title, next.Year, next.Kind, cts.Token));
+                    next.Complete(await tmdb.SearchAsync(next.SearchTitles, next.Year, next.Kind, cts.Token));
                     done++;
                 }
                 catch (OperationCanceledException) when (cts.IsCancellationRequested)

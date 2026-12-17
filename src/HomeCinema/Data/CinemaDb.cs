@@ -27,6 +27,24 @@ public sealed class CinemaDb(DbContextOptions<CinemaDb> options) : DbContext(opt
             """,
             cancellationToken);
 
+    // Same reason: columns added after the first release are added to existing databases here.
+    public async Task EnsureEpisodeColumnsAsync(CancellationToken cancellationToken = default)
+    {
+        var columns = new (string Name, string Sql)[]
+        {
+            ("EpisodeTitle", "ALTER TABLE \"Files\" ADD COLUMN \"EpisodeTitle\" TEXT NULL"),
+            ("EpisodeOverview", "ALTER TABLE \"Files\" ADD COLUMN \"EpisodeOverview\" TEXT NULL"),
+        };
+        foreach (var (name, sql) in columns)
+        {
+            var exists = await Database
+                .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM pragma_table_info('Files') WHERE name = {name}")
+                .SingleAsync(cancellationToken);
+            if (exists == 0)
+                await Database.ExecuteSqlRawAsync(sql, cancellationToken);
+        }
+    }
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<TitleRecord>(entity =>

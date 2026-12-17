@@ -35,6 +35,8 @@ public sealed record TmdbDetails(
     int? NumberOfSeasons,
     int? NumberOfEpisodes);
 
+public sealed record TmdbEpisode(int Number, string Name, string Overview, string? AirDate);
+
 public sealed class TmdbClient(HttpClient http, IConfiguration configuration)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -45,6 +47,32 @@ public sealed class TmdbClient(HttpClient http, IConfiguration configuration)
         configuration["Tmdb:ReadToken"] is { Length: > 0 } configured
             ? configured
             : configuration["TMDB_READ_TOKEN"];
+
+    /// <summary>
+    /// Searches with the first title and, unless that already gives a confident hit, with the other titles too.
+    /// Hits from the other titles are scored a little lower, so the best guess keeps priority.
+    /// </summary>
+    public async Task<IReadOnlyList<TmdbHit>> SearchAsync(IReadOnlyList<string> titles, int? year, string kind, CancellationToken cancellationToken)
+    {
+        const double confident = 0.9;
+        const double alternativePenalty = 0.9;
+        var merged = new Dictionary<string, TmdbHit>();
+        for (var index = 0; index < titles.Count; index++)
+        {
+            if (index > 0 && merged.Values.Any(item => item.Score >= confident))
+                break;
+
+            foreach (var hit in await SearchAsync(titles[index], year, kind, cancellationToken))
+            {
+                var candidate = index == 0 ? hit : hit with { Score = Math.Round(hit.Score * alternativePenalty, 2) };
+                var key = $"{candidate.MediaType}:{candidate.TmdbId}";
+                if (!merged.TryGetValue(key, out var previous) || candidate.Score > previous.Score)
+                    merged[key] = candidate;
+            }
+        }
+
+        return merged.Values.OrderByDescending(item => item.Score).Take(4).ToList();
+    }
 
     public async Task<IReadOnlyList<TmdbHit>> SearchAsync(string title, int? year, string kind, CancellationToken cancellationToken)
     {
@@ -127,6 +155,40 @@ public sealed class TmdbClient(HttpClient http, IConfiguration configuration)
         return Map(movieRoot, "movie", movieRoot.GetProperty("title").GetString() ?? "Onbekende film",
             movieRoot.GetProperty("original_title").GetString(), movieRoot.GetProperty("release_date").GetString(),
             NullableInt(movieRoot, "runtime"), Prefer(pairs), null, null, null, Keywords(movieRoot, "keywords"));
+    }
+
+    /// <summary>All episodes of one season of a series by episode number; empty when TMDB does not know the season.</summary>
+    public async Task<IReadOnlyDictionary<int, TmdbEpisode>> SeasonAsync(int tvId, int season, CancellationToken cancellationToken)
+    {
+        JsonDocument document;
+        try
+        {
+            document = await GetAsync($"/tv/{tvId}/season/{season}", [], cancellationToken);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return new Dictionary<int, TmdbEpisode>();
+        }
+
+        using (document)
+        {
+            var episodes = new Dictionary<int, TmdbEpisode>();
+            if (!document.RootElement.TryGetProperty("episodes", out var list))
+                return episodes;
+            foreach (var item in list.EnumerateArray())
+            {
+                if (NullableInt(item, "episode_number") is not { } number)
+                    continue;
+                var overview = item.TryGetProperty("overview", out var text) ? text.GetString() ?? "" : "";
+                episodes[number] = new TmdbEpisode(
+                    number,
+                    item.TryGetProperty("name", out var name) ? name.GetString() ?? "" : "",
+                    overview.Length > 1200 ? overview[..1200] : overview,
+                    item.TryGetProperty("air_date", out var air) ? air.GetString() : null);
+            }
+
+            return episodes;
+        }
     }
 
     private async Task<List<TmdbHit>> SearchOneAsync(string mediaType, string title, int? year, CancellationToken cancellationToken)

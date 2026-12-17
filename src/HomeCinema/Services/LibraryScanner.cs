@@ -146,6 +146,7 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
             title.UpdatedAt = DateTimeOffset.UtcNow;
             titles++;
 
+            var seasons = new Dictionary<int, IReadOnlyDictionary<int, TmdbEpisode>>();
             foreach (var file in group.Files)
             {
                 // FullPath is unique, so a file already stored under another title must be moved, not inserted again.
@@ -171,6 +172,19 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
                 row.Kind = file.Name.Kind;
                 row.Season = file.Name.Season;
                 row.Episode = file.Name.Episode;
+                row.EpisodeTitle = file.Name.EpisodeTitle;
+                row.EpisodeOverview = null;
+                if (details.MediaType == "tv" && file.Name.Season is { } season && file.Name.Episode is { } number)
+                {
+                    if (!seasons.TryGetValue(season, out var episodes))
+                        seasons[season] = episodes = await TrySeasonAsync(details.TmdbId, season, cancellationToken);
+                    if (episodes.TryGetValue(number, out var known))
+                    {
+                        row.EpisodeTitle = string.IsNullOrWhiteSpace(known.Name) ? row.EpisodeTitle : known.Name;
+                        row.EpisodeOverview = string.IsNullOrWhiteSpace(known.Overview) ? null : known.Overview;
+                    }
+                }
+
                 row.ExifTitle = file.Exif.Title;
                 row.ExifDate = file.Exif.DateTaken;
                 row.ExifComment = file.Exif.Comment;
@@ -182,5 +196,18 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
 
         await db.SaveChangesAsync(cancellationToken);
         return (titles, files);
+    }
+
+    // Episode names are a bonus: a TMDB failure for one season must not block saving the files.
+    private async Task<IReadOnlyDictionary<int, TmdbEpisode>> TrySeasonAsync(int tvId, int season, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await tmdb.SeasonAsync(tvId, season, cancellationToken);
+        }
+        catch (HttpRequestException)
+        {
+            return new Dictionary<int, TmdbEpisode>();
+        }
     }
     }

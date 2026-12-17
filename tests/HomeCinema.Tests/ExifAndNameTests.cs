@@ -119,6 +119,65 @@ public class ExifAndNameTests
         Assert.Equal(year, parsed.Year);
     }
 
+    [Theory]
+    [InlineData(@"\\OUDEGA1D\roland\Speelfilms\The 40 Year Old Virgin\dmd-40yearoldv-cd1.avi", "The 40 Year Old Virgin")]
+    [InlineData(@"\\OUDEGA1D\roland\Speelfilms\The 40 Year Old Virgin\dmd-40yearoldv-cd2.avi", "The 40 Year Old Virgin")]
+    public void Parser_takes_title_from_folder_when_file_name_is_an_abbreviated_release_code(string path, string title)
+    {
+        var parsed = NameParser.Parse(@"\\OUDEGA1D\roland", path);
+        Assert.NotNull(parsed);
+        Assert.Equal(title, parsed.Title);
+        Assert.False(parsed.WeakTitle);
+    }
+
+    [Fact]
+    public void Parser_offers_file_and_folder_names_as_search_titles()
+    {
+        var coded = NameParser.Parse(@"\\OUDEGA1D\roland", @"\\OUDEGA1D\roland\Speelfilms\The 40 Year Old Virgin\dmd-40yearoldv-cd1.avi");
+        Assert.NotNull(coded);
+        Assert.Equal(["The 40 Year Old Virgin", "dmd-40yearoldv"], coded.SearchTitles);
+
+        var plain = NameParser.ParseRelative("Speelfilms/Inception (2010)/Inception.2010.1080p.BluRay.mkv");
+        Assert.NotNull(plain);
+        Assert.Equal(["Inception"], plain.SearchTitles);
+
+        var different = NameParser.ParseRelative("Speelfilms/Pixar Collectie/Up.2009.1080p.mkv");
+        Assert.NotNull(different);
+        Assert.Equal(["Up", "Pixar Collectie"], different.SearchTitles);
+
+        var weak = NameParser.ParseRelative("Films/video.mkv");
+        Assert.NotNull(weak);
+        var updated = NameParser.ApplyExif(weak, new ExifFacts("Spirited Away", null, null, null, null));
+        Assert.Equal(["Spirited Away"], updated.SearchTitles);
+    }
+
+    [Fact]
+    public void Parser_splits_series_name_and_episode_title_and_reads_season_from_folder_name()
+    {
+        var parsed = NameParser.Parse(@"\\OUDEGA1D\roland", @"\\OUDEGA1D\roland\Speelfilms\Firefly Season 1\firefly.s01e14.objects.in.space.dvdrip.xvid.avi");
+        Assert.NotNull(parsed);
+        Assert.Equal("firefly", parsed.Title, ignoreCase: true);
+        Assert.Equal("tv", parsed.Kind);
+        Assert.Equal(1, parsed.Season);
+        Assert.Equal(14, parsed.Episode);
+        Assert.Equal("objects in space", parsed.EpisodeTitle);
+        Assert.Equal("Firefly Season 1", parsed.FolderName);
+
+        var other = NameParser.ParseRelative("Speelfilms/Firefly Season 1/firefly.s01e01.serenity.dvdrip.xvid.avi");
+        Assert.NotNull(other);
+        Assert.Equal(GroupEntry.KeyOf(new ScannedFile("a", 1, parsed, ExifFacts.None)), GroupEntry.KeyOf(new ScannedFile("b", 1, other, ExifFacts.None)));
+
+        var bare = NameParser.ParseRelative("Series/Dark/Season 1/Dark.S01E02.1080p.WEB-DL.x264-GRP.mkv");
+        Assert.NotNull(bare);
+        Assert.Equal("Dark", bare.Title);
+        Assert.Null(bare.EpisodeTitle);
+
+        var titleOnly = NameParser.ParseRelative("Series/Dark/Season 1/S01E03 - Lies.mkv");
+        Assert.NotNull(titleOnly);
+        Assert.Equal("Dark", titleOnly.Title);
+        Assert.Equal("Lies", titleOnly.EpisodeTitle);
+    }
+
     [Fact]
     public void Group_without_hits_needs_review_until_a_manual_search_is_saved_or_removed()
     {

@@ -57,6 +57,8 @@ public sealed class MediaFileRecord
     public string Kind { get; set; } = "unknown";
     public int? Season { get; set; }
     public int? Episode { get; set; }
+    public string? EpisodeTitle { get; set; }
+    public string? EpisodeOverview { get; set; }
     public string? ExifTitle { get; set; }
     public string? ExifDate { get; set; }
     public string? ExifComment { get; set; }

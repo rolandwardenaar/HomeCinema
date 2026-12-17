@@ -25,6 +25,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await using var db = await databases.CreateDbContextAsync();
     await db.Database.EnsureCreatedAsync();
     await db.EnsureScanTableAsync();
+    await db.EnsureEpisodeColumnsAsync();
 }
 
 if (!app.Environment.IsDevelopment())

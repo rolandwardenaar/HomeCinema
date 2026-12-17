@@ -62,6 +62,14 @@ else
             {
                 <div class="file">
                     <p>@file.FileName</p>
+                    @if (!string.IsNullOrWhiteSpace(file.EpisodeTitle))
+                    {
+                        <p>@file.EpisodeTitle</p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(file.EpisodeOverview))
+                    {
+                        <p class="small muted">@file.EpisodeOverview</p>
+                    }
                     <p class="small muted">@file.FullPath</p>
                     <p class="small muted">
                         @Episode(file.Season, file.Episode)
