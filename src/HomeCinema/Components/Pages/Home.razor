@@ -4,13 +4,13 @@
 <PageTitle>Bibliotheek</PageTitle>
 
 <h1>Bibliotheek</h1>
-<p class="lead">Films en series van Z:\Speelfilms, gekoppeld aan The Movie Database.</p>
+<p class="lead">Films en series in je lokale bibliotheek.</p>
 
-@if (titles is null)
+@if (entries is null)
 {
     <p class="muted">Bibliotheek laden…</p>
 }
-else if (titles.Count == 0)
+else if (entries.Count == 0)
 {
     <section class="panel">
         <h2>Nog leeg</h2>
@@ -20,53 +20,164 @@ else if (titles.Count == 0)
 }
 else
 {
-    <p class="muted">@titles.Count(item => item.MediaType == "movie") films · @titles.Count(item => item.MediaType == "tv") series · @titles.Sum(item => item.Files) bestanden</p>
-    <div class="grid">
-        @foreach (var title in titles)
-        {
-            <a class="card" href="@($"/titel/{title.Id}")">
-                @if (Poster(title.PosterPath) is { } poster)
-                {
-                    <img src="@poster" alt="" />
-                }
-                else
-                {
-                    <div class="poster-fallback">@title.Title</div>
-                }
-                <div>
-                    <strong>@title.Title</strong>
-                    <span class="small muted">
-                        @(title.MediaType == "tv" ? "Serie" : "Film")
-                        @(title.Year is null ? "" : $" · {title.Year}")
-                        · @title.Files
-                    </span>
+    var selectedCertification = certificationIndex is { } selectedIndex ? certifications[selectedIndex] : null;
+    var result = LibrarySearch.Find(entries, new LibrarySearchFilter(query, year, genre, minimumRatingStep / 2.0, mediaType, style, viewerAge, selectedCertification));
+    <p class="muted">@entries.Count(item => item.Title.MediaType == "movie") films · @entries.Count(item => item.Title.MediaType == "tv") series · @entries.Sum(item => item.Title.Files.Count) bestanden</p>
+    <section class="panel" aria-labelledby="search-heading">
+        <h2 id="search-heading">Zoek in je bibliotheek</h2>
+        <div class="search-filters">
+            <label>Titel of aflevering
+                <input type="text" @bind="query" @bind:event="oninput" placeholder="Zoek op titel" />
+            </label>
+            <label>Type
+                <select @bind="mediaType">
+                    <option value="@LibraryMediaType.All">Alles</option>
+                    <option value="@LibraryMediaType.Movie">Films</option>
+                    <option value="@LibraryMediaType.Series">Series</option>
+                    <option value="@LibraryMediaType.Episode">Afleveringen</option>
+                </select>
+            </label>
+            <label>Jaar
+                <select @bind="year">
+                    <option value="">Alle jaren</option>
+                    @foreach (var value in years) { <option value="@value">@value</option> }
+                </select>
+            </label>
+            <label>Genre
+                <select @bind="genre">
+                    <option value="">Alle genres</option>
+                    @foreach (var value in genres) { <option value="@value">@value</option> }
+                </select>
+            </label>
+            <label>Waarderingsscore vanaf
+                <select @bind="minimumRatingStep">
+                    <option value="">Alle beoordelingen</option>
+                    @for (var step = 0; step <= 20; step++)
+                    {
+                        <option value="@step">@((step / 2.0).ToString("0.0")) / 10</option>
+                    }
+                </select>
+            </label>
+            <label>Geschikt volgens Nederlandse leeftijdsclassificatie voor
+                <select @bind="viewerAge">
+                    <option value="">Geen leeftijdsfilter</option>
+                    @for (var age = 0; age <= 18; age++) { <option value="@age">@age jaar</option> }
+                </select>
+            </label>
+            <label>Exacte leeftijdsclassificatie
+                <select @bind="certificationIndex">
+                    <option value="">Alle classificaties</option>
+                    @for (var index = 0; index < certifications.Count; index++)
+                    {
+                        var certification = certifications[index];
+                        <option value="@index">@CertificationLabel(certification)</option>
+                    }
+                </select>
+            </label>
+            <label>Filmsoort
+                <select @bind="style">
+                    <option value="@LibraryStyle.All">Alle soorten</option>
+                    <option value="@LibraryStyle.Animation">Animatie / tekenfilm</option>
+                    <option value="@LibraryStyle.StopMotion">Stop-motion (tag)</option>
+                </select>
+            </label>
+        </div>
+        <p class="small muted">Bij afleveringen gelden jaar, genre, score en leeftijdsclassificatie van de serie. Het leeftijdsfilter gebruikt alleen bekende Nederlandse classificaties; onbekende en buitenlandse classificaties worden uitgesloten. Controleer zelf of de inhoud geschikt is. Filmsoort gebruikt de opgeslagen genres en tags.</p>
+        <button class="btn quiet" @onclick="ClearFilters">Filters wissen</button>
+    </section>
+    <p class="muted" aria-live="polite">@result.Titles.Count titels · @result.Episodes.Count afleveringen gevonden</p>
+    @if (result.Titles.Count == 0 && result.Episodes.Count == 0)
+    {
+        <p>Geen resultaten. Pas de filters aan of wis ze.</p>
+    }
+    @if (result.Titles.Count > 0)
+    {
+        <div class="grid">
+            @foreach (var title in result.Titles)
+            {
+                <a class="card" href="@($"/titel/{title.Id}")">
+                    @if (Poster(title.PosterPath) is { } poster)
+                    {
+                        <img src="@poster" alt="" />
+                    }
+                    else
+                    {
+                        <div class="poster-fallback">@title.Title</div>
+                    }
+                    <div>
+                        <strong>@title.Title</strong>
+                        <span class="small muted">
+                            @(title.MediaType == "tv" ? "Serie" : "Film")
+                            @(title.Year is null ? "" : $" · {title.Year}")
+                            · @title.Files.Count bestanden
+                            @(title.Rating is null ? "" : $" · {title.Rating:0.0} / 10")
+                            @(LibrarySearch.CertificationOf(title) is { } certification ? $" · {CertificationLabel(certification)}" : "")
+                        </span>
+                    </div>
+                </a>
+            }
+        </div>
+    }
+    @if (result.Episodes.Count > 0)
+    {
+        <section class="panel">
+            <h2>Afleveringen</h2>
+            @foreach (var episode in result.Episodes)
+            {
+                <div class="file">
+                    <a href="@($"/titel/{episode.Title.Id}#bestand-{episode.File.Id}")">
+                        @episode.Title.Title · @EpisodeNumber(episode.File) · @(string.IsNullOrWhiteSpace(episode.File.EpisodeTitle) ? episode.File.FileName : episode.File.EpisodeTitle)
+                        @(LibrarySearch.CertificationOf(episode.Title) is { } certification ? $" · {CertificationLabel(certification)}" : "")
+                    </a>
                 </div>
-            </a>
-        }
-    </div>
+            }
+        </section>
+    }
 }
 
 @code {
-    private List<TitleCard>? titles;
+    private List<LibraryEntry>? entries;
+    private List<int> years = [];
+    private List<string> genres = [];
+    private List<LibraryCertification> certifications = [];
+    private string query = "";
+    private int? year;
+    private string genre = "";
+    private int? minimumRatingStep;
+    private int? viewerAge;
+    private int? certificationIndex;
+    private LibraryMediaType mediaType;
+    private LibraryStyle style;
 
     protected override async Task OnInitializedAsync()
     {
         await using var db = await Databases.CreateDbContextAsync();
-        var titleCards = await db.Titles.AsNoTracking()
-            .Select(item => new TitleCard(
-                item.Id,
-                item.Title,
-                item.MediaType,
-                item.Year,
-                item.PosterPath,
-                item.Files.Count,
-                item.UpdatedAt))
-            .ToListAsync();
-        titles = titleCards.OrderByDescending(item => item.UpdatedAt).ToList();
+        var titles = await db.Titles.AsNoTracking().Include(item => item.Files).ToListAsync();
+        entries = titles.OrderByDescending(item => item.UpdatedAt).Select(LibrarySearch.Index).ToList();
+        years = titles.Where(item => item.Year.HasValue).Select(item => item.Year!.Value).Distinct().OrderDescending().ToList();
+        genres = entries.SelectMany(item => item.Genres).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(item => item).ToList();
+        certifications = titles.Select(LibrarySearch.CertificationOf).OfType<LibraryCertification>().Distinct()
+            .OrderBy(item => item.Region).ThenBy(item => item.Value).ToList();
     }
+
+    private void ClearFilters()
+    {
+        query = "";
+        year = null;
+        genre = "";
+        minimumRatingStep = null;
+        viewerAge = null;
+        certificationIndex = null;
+        mediaType = LibraryMediaType.All;
+        style = LibraryStyle.All;
+    }
+
+    private static string CertificationLabel(LibraryCertification certification) =>
+        $"{certification.Value} ({certification.Region ?? "land onbekend"})";
+
+    private static string EpisodeNumber(MediaFileRecord file) =>
+        file.Season is { } season ? $"S{season:00}E{file.Episode:00}" : $"Aflevering {file.Episode}";
 
     private static string? Poster(string? path) =>
         string.IsNullOrWhiteSpace(path) ? null : $"https://image.tmdb.org/t/p/w342{path}";
-
-    private sealed record TitleCard(Guid Id, string Title, string MediaType, int? Year, string? PosterPath, int Files, DateTimeOffset UpdatedAt);
 }

@@ -160,15 +160,9 @@ public sealed class TmdbClient(HttpClient http, IConfiguration configuration)
     /// <summary>All episodes of one season of a series by episode number; empty when TMDB does not know the season.</summary>
     public async Task<IReadOnlyDictionary<int, TmdbEpisode>> SeasonAsync(int tvId, int season, CancellationToken cancellationToken)
     {
-        JsonDocument document;
-        try
-        {
-            document = await GetAsync($"/tv/{tvId}/season/{season}", [], cancellationToken);
-        }
-        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-        {
+        var document = await GetAsync($"/tv/{tvId}/season/{season}", [], cancellationToken, notFoundAsNull: true);
+        if (document is null)
             return new Dictionary<int, TmdbEpisode>();
-        }
 
         using (document)
         {
@@ -248,6 +242,9 @@ public sealed class TmdbClient(HttpClient http, IConfiguration configuration)
     }
 
     private async Task<JsonDocument> GetAsync(string path, Dictionary<string, string?> parameters, CancellationToken cancellationToken)
+        => (await GetAsync(path, parameters, cancellationToken, notFoundAsNull: false))!;
+
+    private async Task<JsonDocument?> GetAsync(string path, Dictionary<string, string?> parameters, CancellationToken cancellationToken, bool notFoundAsNull)
     {
         var token = Token ?? throw new InvalidOperationException("Geen TMDB-token. Zet Tmdb__ReadToken.");
         var query = new List<string> { "language=nl-NL" };
@@ -261,6 +258,9 @@ public sealed class TmdbClient(HttpClient http, IConfiguration configuration)
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         using var response = await http.SendAsync(request, cancellationToken);
+        if (notFoundAsNull && response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+
         response.EnsureSuccessStatusCode();
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
     }

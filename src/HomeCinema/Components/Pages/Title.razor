@@ -60,7 +60,7 @@ else
         {
             @foreach (var file in title.Files.OrderBy(item => item.Season).ThenBy(item => item.Episode).ThenBy(item => item.FullPath))
             {
-                <div class="file">
+                <div class="file" id="@($"bestand-{file.Id}")">
                     <p>@file.FileName</p>
                     @if (!string.IsNullOrWhiteSpace(file.EpisodeTitle))
                     {
