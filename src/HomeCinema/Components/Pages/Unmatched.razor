@@ -1,0 +1,91 @@
+@page "/niet-gevonden"
+@inject ScanWorkflow Workflow
+@inject LibraryScanner Scanner
+@implements IDisposable
+@rendermode InteractiveServer
+
+<PageTitle>Niet gevonden</PageTitle>
+
+<h1>Niet gevonden</h1>
+<p class="lead">
+    Voor deze titels vond The Movie Database niets met de naam uit de bestandsnaam. Pas de zoekterm aan
+    (bijvoorbeeld alleen de echte titel) en zoek opnieuw. Een gevonden titel blijft hier staan tot je hem opslaat.
+</p>
+
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <p class="error">@error</p>
+}
+
+@if (saved is not null)
+{
+    <section class="panel">
+        <h2>Zaal bijgewerkt</h2>
+        <p class="muted">@saved.Value.Files bestanden gekoppeld aan @saved.Value.Titles titels.</p>
+        <p><a class="btn" href="/">Naar de bibliotheek</a></p>
+    </section>
+}
+
+@if (rows.Count == 0)
+{
+    <section class="panel">
+        <p class="muted">Er zijn geen titels zonder treffer.</p>
+        <p><a class="btn quiet" href="/scannen">Naar scannen</a></p>
+    </section>
+}
+else
+{
+    <section class="panel">
+        <div class="row" style="justify-content: space-between">
+            <p class="muted">@rows.Count titels, @rows.Count(row => row.Include && row.Chosen is not null) klaar om op te slaan.</p>
+            <button class="btn" disabled="@(saving || !rows.Any(row => row.Include && row.Chosen is not null))" @onclick="Save">Zet in bibliotheek</button>
+        </div>
+        @foreach (var row in rows)
+        {
+            var input = InputFor(row);
+            var files = row.Files;
+            var candidates = row.Candidates;
+            <article class="file">
+                <h3>@row.Title</h3>
+                <p class="small muted">
+                    @(row.Kind == "tv" ? "Serie" : row.Kind == "movie" ? "Film" : "Onbekend")
+                    @(row.Year is null ? "" : $" · {row.Year}")
+                    · @files.Count bestanden
+                </p>
+                <ul>
+                    @foreach (var file in files.Take(3))
+                    {
+                        <li class="small">@file.FullPath</li>
+                    }
+                </ul>
+                <div class="row">
+                    <input type="text" placeholder="Zoekterm" aria-label="Zoekterm" @bind="input.Query" @bind:event="oninput"
+                           @onkeydown="args => OnKey(row, args)" />
+                    <input type="text" placeholder="Jaar" aria-label="Jaar" size="5" style="max-width: 6rem" @bind="input.Year" />
+                    <button class="btn" disabled="@(input.Busy || string.IsNullOrWhiteSpace(input.Query))" @onclick="() => SearchAsync(row)">
+                        @(input.Busy ? "Zoeken..." : "Zoeken")
+                    </button>
+                </div>
+                @if (input.Message is { } message)
+                {
+                    <p class="small muted">@message</p>
+                }
+                @if (candidates.Count > 0)
+                {
+                    <label>
+                        <input type="checkbox" @bind="row.Include" /> Meenemen
+                    </label>
+                    @for (var index = 0; index < candidates.Count; index++)
+                    {
+                        var pick = index;
+                        var hit = candidates[pick];
+                        <label class="pick">
+                            <input type="radio" name="@row.Key" checked="@(row.Pick == pick)" @onchange="() => row.Pick = pick" />
+                            <span>@hit.Title @(hit.Year is null ? "" : $"({hit.Year})") · @(hit.MediaType == "tv" ? "serie" : "film") · @hit.Score.ToString("0.00")</span>
+                        </label>
+                    }
+                }
+            </article>
+        }
+    </section>
+}

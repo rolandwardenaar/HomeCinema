@@ -52,20 +52,21 @@ else
     protected override async Task OnInitializedAsync()
     {
         await using var db = await Databases.CreateDbContextAsync();
-        titles = await db.Titles.AsNoTracking()
-            .OrderByDescending(item => item.UpdatedAt)
+        var titleCards = await db.Titles.AsNoTracking()
             .Select(item => new TitleCard(
                 item.Id,
                 item.Title,
                 item.MediaType,
                 item.Year,
                 item.PosterPath,
-                item.Files.Count))
+                item.Files.Count,
+                item.UpdatedAt))
             .ToListAsync();
+        titles = titleCards.OrderByDescending(item => item.UpdatedAt).ToList();
     }
 
     private static string? Poster(string? path) =>
         string.IsNullOrWhiteSpace(path) ? null : $"https://image.tmdb.org/t/p/w342{path}";
 
-    private sealed record TitleCard(Guid Id, string Title, string MediaType, int? Year, string? PosterPath, int Files);
+    private sealed record TitleCard(Guid Id, string Title, string MediaType, int? Year, string? PosterPath, int Files, DateTimeOffset UpdatedAt);
 }

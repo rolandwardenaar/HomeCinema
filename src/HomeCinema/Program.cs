@@ -10,8 +10,12 @@ builder.Services.AddRazorComponents()
 
 var connection = builder.Configuration.GetConnectionString("Cinema") ?? "Data Source=homecinema.db";
 builder.Services.AddDbContextFactory<CinemaDb>(options => options.UseSqlite(connection));
-builder.Services.AddHttpClient<TmdbClient>(client => client.Timeout = TimeSpan.FromSeconds(25));
-builder.Services.AddScoped<LibraryScanner>();
+// The scan jobs are singletons that outlive pages, so the typed client must not depend on a short handler lifetime.
+builder.Services.AddHttpClient<TmdbClient>(client => client.Timeout = TimeSpan.FromSeconds(25))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2) })
+    .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+builder.Services.AddSingleton<LibraryScanner>();
+builder.Services.AddSingleton<ScanWorkflow>();
 
 var app = builder.Build();
 
@@ -20,6 +24,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     var databases = scope.ServiceProvider.GetRequiredService<IDbContextFactory<CinemaDb>>();
     await using var db = await databases.CreateDbContextAsync();
     await db.Database.EnsureCreatedAsync();
+    await db.EnsureScanTableAsync();
 }
 
 if (!app.Environment.IsDevelopment())

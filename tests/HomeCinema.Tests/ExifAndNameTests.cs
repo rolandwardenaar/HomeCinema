@@ -99,6 +99,44 @@ public class ExifAndNameTests
         Assert.Null(NameParser.ParseRelative(@"Films/Sample.mkv"));
     }
 
+    [Theory]
+    [InlineData("Chicken.Run.Dawn.of.the.Nugget.2023.1080p.NF.WEBRip.AAC5.1.10bits.x265-Rapta.mkv", "Chicken Run Dawn of the Nugget", 2023)]
+    [InlineData("Blade.Runner.2049.2017.2160p.UHD.BluRay.x265-GRP.mkv", "Blade Runner 2049", 2017)]
+    [InlineData("The.Movie.1080p.WEB-DL.DDP5.1.H264-GRP.mkv", "The Movie", null)]
+    [InlineData("02-The Awakening[2007].mkv", "The Awakening", 2007)]
+    [InlineData("02 - The Awakening [2007].mkv", "The Awakening", 2007)]
+    [InlineData("All.That.Breathes--2022-Hindi-1080p-w.subs-x265-HEVC.mkv", "All That Breathes", 2022)]
+    [InlineData("London Dreams [2009] 1.3 DVD Rip x264.AAC E-Subs By[DUS].mkv", "London Dreams", 2009)]
+    [InlineData("Death.Race[2008][Unrated.Edition]DvDrip-aXXo.avi", "Death Race", 2008)]
+    [InlineData("In The Loop {2009} DVDRIP. Jaybob.avi", "In The Loop", 2009)]
+    [InlineData("3 10 to Yuma[2007]DvDrip[Eng]-FXG.avi", "3 10 to Yuma", 2007)]
+    [InlineData("10.Lives.2024.1080p.WEBRip.x264.AAC5.1-[YTS.MX].mp4", "10 Lives", 2024)]
+    public void Parser_cuts_release_text_after_title(string file, string title, int? year)
+    {
+        var parsed = NameParser.ParseRelative("Speelfilms/" + file);
+        Assert.NotNull(parsed);
+        Assert.Equal(title, parsed.Title);
+        Assert.Equal(year, parsed.Year);
+    }
+
+    [Fact]
+    public void Group_without_hits_needs_review_until_a_manual_search_is_saved_or_removed()
+    {
+        var parsed = NameParser.ParseRelative("Speelfilms/Chicken.Run.Dawn.of.the.Nugget.2023.1080p.mkv");
+        Assert.NotNull(parsed);
+        var entry = new GroupEntry("mv:x", new ScannedFile(@"C:\x.mkv", 1, parsed, ExifFacts.None));
+        Assert.False(entry.NeedsReview);
+
+        entry.Complete([]);
+        Assert.True(entry.NeedsReview);
+
+        var hit = new TmdbHit(1, "movie", "Chicken Run: Dawn of the Nugget", null, "", 2023, 6.5, null, 0.9);
+        entry.Complete([hit], manual: true);
+        Assert.True(entry.NeedsReview);
+        Assert.True(entry.Include);
+        Assert.Equal(hit, entry.Chosen);
+    }
+
     [Fact]
     public void Weak_filename_takes_title_and_year_from_file_exif()
     {

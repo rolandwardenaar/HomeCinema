@@ -127,19 +127,59 @@ public static partial class NameParser
     public static (string Title, int? Year) CleanRelease(string raw)
     {
         var text = Dots().Replace(raw, " ");
+        text = LeadingSequenceNumber().Replace(text, "", 1);
         text = EpisodeToken().Replace(text, " ");
         text = EpisodeCross().Replace(text, " ");
+
+        var hasDvdRip = text.Contains("DVD", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("DVDRip", StringComparison.OrdinalIgnoreCase);
+        var dvdIndex = text.IndexOf("DVD", StringComparison.OrdinalIgnoreCase);
+        if (dvdIndex < 0)
+            dvdIndex = text.IndexOf("DVDRip", StringComparison.OrdinalIgnoreCase);
+        if (dvdIndex > 0)
+            text = text[..dvdIndex];
+
+        var dvdRip = DvdRipTag().Match(text);
+        if (dvdRip.Success && dvdRip.Index > 0)
+            text = text[..dvdRip.Index];
+
+        // Everything from the first resolution/source/codec/audio token on is release info (streamer, group, etc.).
+        string? tail = null;
+        var marker = ReleaseMarker().Match(text);
+        if (marker.Success && marker.Index > 0)
+        {
+            tail = text[marker.Index..];
+            text = text[..marker.Index];
+        }
+
         text = Noise().Replace(text, " ");
         text = Whitespace().Replace(text, " ").Trim();
 
         int? year = null;
+        var bracket = BracketYear().Match(text);
+        if (bracket.Success)
+        {
+            year = int.Parse(bracket.Groups[1].Value);
+            text = text.Replace(bracket.Value, " ", StringComparison.Ordinal);
+        }
+
+        var curly = CurlyYear().Match(text);
+        if (curly.Success)
+        {
+            year ??= int.Parse(curly.Groups[1].Value);
+            text = text.Replace(curly.Value, " ", StringComparison.Ordinal);
+        }
+
+        if (hasDvdRip)
+            text = TrailingEditionNumber().Replace(text, " ");
+
         var paren = ParenYear().Match(text);
         if (paren.Success)
         {
-            year = int.Parse(paren.Groups[1].Value);
+            year ??= int.Parse(paren.Groups[1].Value);
             text = text.Replace(paren.Value, " ", StringComparison.Ordinal);
         }
-        else
+        else if (year is null)
         {
             var trailing = TrailingYear().Match(text);
             if (trailing.Success && trailing.Groups[1].Value.Trim().Length >= 1)
@@ -147,9 +187,33 @@ public static partial class NameParser
                 year = int.Parse(trailing.Groups[2].Value);
                 text = trailing.Groups[1].Value;
             }
+            else
+            {
+                var middle = MiddleYear().Match(text);
+                if (middle.Success && middle.Index > 0)
+                {
+                    year = int.Parse(middle.Value);
+                    text = text.Replace(middle.Value, " ", StringComparison.Ordinal);
+                }
+            }
+        }
+
+        if (year is null && tail is not null)
+        {
+            var tailYear = BareYear().Match(tail);
+            if (tailYear.Success)
+                year = int.Parse(tailYear.Value);
         }
 
         text = Parentheses().Replace(text, " ");
+        text = Brackets().Replace(text, " ");
+        text = CurlyBraces().Replace(text, " ");
+        if (year is not null && (text.Contains("DVD Rip", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("DVDRip", StringComparison.OrdinalIgnoreCase)
+            || DvdRipTag().IsMatch(text)))
+            text = DottedEditionNumber().Replace(text, " ");
+        if (year is not null)
+            text = LanguageTag().Replace(text, " ");
         text = Whitespace().Replace(text, " ").Trim(' ', '-', '–', '—', ':');
         return (text, year);
     }
@@ -204,6 +268,42 @@ public static partial class NameParser
     [GeneratedRegex(@"^(video|movie|film|speelfilm|sample|trailer|extra|extras|cd\d|disc\d|part\d)$", RegexOptions.IgnoreCase)]
     private static partial Regex WeakTitle();
 
-    [GeneratedRegex(@"\b(?:720p|1080p|2160p|480p|576p|4k|uhd|bluray|blu[\s-]?ray|bdrip|brrip|webrip|web[\s-]?dl|webdl|hdtv|dvdrip|hdrip|remux|x264|x265|h\s?264|h\s?265|hevc|xvid|divx|dts|aac|ac3|truehd|atmos|proper|repack|extended|hdr10\+?|hdr|10bit|yify|rarbg|dutch|subs|sample|cd[1-9]|disc[1-9]|part[1-9])\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(?:720p|1080[pi]|2160p|480p|576p|4k|uhd|bluray|blu[\s-]?ray|bdrip|brrip|dvdrip|dvd(?:[\s.-]*rip)?|webrip|web[\s-]?dl|webdl|hdtv|hdrip|remux|x264|x265|h\s?264|h\s?265|hevc|xvid|divx|dts|aac\d*|ac3|eac3|ddp?\d+|truehd|atmos|flac|av1|proper|repack|extended|unrated|hdr10\+?|hdr|10bits?|8bits?|hi10p|nf|amzn|dsnp|hmax|atvp|hulu|nlsubbed|yify|rarbg|dutch|subs|sample|cd[1-9]|disc[1-9]|part[1-9])\b", RegexOptions.IgnoreCase)]
     private static partial Regex Noise();
+
+    [GeneratedRegex(@"\b(?:720p|1080[pi]|2160p|480p|576p|4k|uhd|bluray|blu[\s-]?ray|bdrip|brrip|dvd(?:[\s-]?rip)?|dvdrip|webrip|web[\s-]?dl|webdl|hdtv|hdrip|remux|telesync|\bt s\b|\bcam\b|\bscr\b|x264|x265|h\s?264|h\s?265|hevc|xvid|av1|aac\d*|ac3|eac3|ddp?\d+|dts|truehd|atmos|flac|hdr10\+?|10bits?|8bits?|hi10p)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ReleaseMarker();
+
+    [GeneratedRegex(@"\b(?:19|20)\d{2}\b")]
+    private static partial Regex BareYear();
+
+    [GeneratedRegex(@"\b(?:19|20)\d{2}\b")]
+    private static partial Regex MiddleYear();
+
+    [GeneratedRegex(@"\{\s*((?:19|20)\d{2})\s*\}")]
+    private static partial Regex CurlyYear();
+
+    [GeneratedRegex(@"\[[^\]]*\]")]
+    private static partial Regex Brackets();
+
+    [GeneratedRegex(@"\{[^}]*\}")]
+    private static partial Regex CurlyBraces();
+
+    [GeneratedRegex(@"\b(?:french|english|hindi|spanish|castellano|german|italian|korean|japanese|portuguese|russian|thai|swedish|norwegian|danish|finnish|polish|turkish|arabic|hebrew|multi|dubbed)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex LanguageTag();
+
+    [GeneratedRegex(@"^\s*\d{1,2}\s*[-.]+\s*")]
+    private static partial Regex LeadingSequenceNumber();
+
+    [GeneratedRegex(@"\bdvd(?:[\s.-]*rip)?\b", RegexOptions.IgnoreCase)]
+    private static partial Regex DvdRipTag();
+
+    [GeneratedRegex(@"\b\d+(?:[\.\s]+\d+)\b")]
+    private static partial Regex DottedEditionNumber();
+
+    [GeneratedRegex(@"\s+\d+(?:\s+\d+)\s*$")]
+    private static partial Regex TrailingEditionNumber();
+
+    [GeneratedRegex(@"\[\s*((?:19|20)\d{2})\s*\]")]
+    private static partial Regex BracketYear();
 }

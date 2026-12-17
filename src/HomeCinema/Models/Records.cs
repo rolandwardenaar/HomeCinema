@@ -26,6 +26,22 @@ public sealed class TitleRecord
     public List<MediaFileRecord> Files { get; set; } = [];
 }
 
+/// <summary>
+/// Intermediate scan result for one media file, stored right after it was read so a restarted scan can skip it.
+/// </summary>
+public sealed class ScannedFileRecord
+{
+    public string FullPath { get; set; } = "";
+    public long SizeBytes { get; set; }
+    public long LastWriteUtcTicks { get; set; }
+    public string? ExifTitle { get; set; }
+    public string? ExifDate { get; set; }
+    public string? ExifComment { get; set; }
+    public string? ExifMake { get; set; }
+    public string? ExifModel { get; set; }
+    public DateTimeOffset ScannedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
 public sealed class MediaFileRecord
 {
     public Guid Id { get; set; }

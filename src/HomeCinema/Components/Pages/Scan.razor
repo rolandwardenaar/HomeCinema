@@ -1,7 +1,9 @@
 @page "/scannen"
 @inject LibraryScanner Scanner
+@inject ScanWorkflow Workflow
 @inject IConfiguration Configuration
 @implements IDisposable
+@rendermode InteractiveServer
 
 <PageTitle>Scannen</PageTitle>
 
@@ -14,21 +16,43 @@
 
 <section class="panel">
     <label for="root">Map</label>
-    <input id="root" type="text" @bind="root" disabled="@busy" />
-    <div class="row" style="margin-top: .8rem">
-        <button class="btn" disabled="@busy" @onclick="StartScan">Scan starten</button>
-        @if (busy)
-        {
-            <button class="btn quiet" @onclick="Cancel">Stoppen</button>
-        }
-    </div>
-    @if (!string.IsNullOrWhiteSpace(status))
-    {
-        <p class="small muted">@status</p>
-    }
+    <input id="root" type="text" @bind="root" disabled="@Workflow.ScanStatus.Running" />
+    <p class="small muted">Scannen en titels ophalen draaien op de achtergrond en lopen door als je naar een andere pagina gaat.</p>
     @if (!ScannerConfigured)
     {
         <p class="small muted">The Movie Database is nog niet ingesteld. Zet de omgevingsvariabele Tmdb__ReadToken voordat je titels opslaat. Het token hoort niet in appsettings.</p>
+    }
+</section>
+
+<section class="panel">
+    <h2>Bestanden scannen</h2>
+    <div class="row">
+        <button class="btn" disabled="@Workflow.ScanStatus.Running" @onclick="StartScan">Scan starten</button>
+        <button class="btn quiet" disabled="@(!Workflow.ScanStatus.Running)" @onclick="Workflow.CancelScan">Scan stoppen</button>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(Workflow.ScanStatus.Message))
+    {
+        <p class="small muted">@Workflow.ScanStatus.Message@(Workflow.ScanStatus.Running ? $" ({Workflow.ScanStatus.Done} bestanden)" : "")</p>
+    }
+    @if (Workflow.ScanStatus.Error is { } scanError)
+    {
+        <p class="error">@scanError</p>
+    }
+</section>
+
+<section class="panel">
+    <h2>Titels ophalen (The Movie Database)</h2>
+    <div class="row">
+        <button class="btn" disabled="@(!Workflow.CanStartTitles)" @onclick="() => Workflow.StartTitles()">Titels ophalen starten</button>
+        <button class="btn quiet" disabled="@(!Workflow.TitlesStatus.Running)" @onclick="Workflow.CancelTitles">Titels stoppen</button>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(Workflow.TitlesStatus.Message))
+    {
+        <p class="small muted">@Workflow.TitlesStatus.Message</p>
+    }
+    @if (Workflow.TitlesStatus.Error is { } titlesError)
+    {
+        <p class="error">@titlesError</p>
     }
 </section>
 
@@ -46,24 +70,34 @@
     </section>
 }
 
-@if (rows.Count > 0 && saved is null)
+@if (reviewCount > 0)
+{
+    <section class="panel">
+        <p class="muted">@reviewCount titels zonder (gekozen) treffer staan op de pagina Niet gevonden, waar je zelf zoektermen kunt opgeven.</p>
+        <p><a class="btn quiet" href="/niet-gevonden">Naar niet gevonden</a></p>
+    </section>
+}
+
+@if (rows.Count > 0)
 {
     <section class="panel">
         <div class="row" style="justify-content: space-between">
-            <p class="muted">@rows.Count(row => row.Include && row.Chosen is not null) klaar om op te slaan.</p>
-            <button class="btn" disabled="@(busy || !rows.Any(row => row.Include && row.Chosen is not null))" @onclick="Save">Zet in bibliotheek</button>
+            <p class="muted">@rows.Count titels, @rows.Count(row => row.Include && row.Chosen is not null) klaar om op te slaan.</p>
+            <button class="btn" disabled="@(saving || !rows.Any(row => row.Include && row.Chosen is not null))" @onclick="Save">Zet in bibliotheek</button>
         </div>
         @foreach (var row in rows)
         {
+            var files = row.Files;
+            var candidates = row.Candidates;
             <article class="file">
-                <h3>@row.Group.Title</h3>
+                <h3>@row.Title</h3>
                 <p class="small muted">
-                    @(row.Group.Kind == "tv" ? "Serie" : row.Group.Kind == "movie" ? "Film" : "Onbekend")
-                    @(row.Group.Year is null ? "" : $" · {row.Group.Year}")
-                    · @row.Group.Files.Count bestanden
+                    @(row.Kind == "tv" ? "Serie" : row.Kind == "movie" ? "Film" : "Onbekend")
+                    @(row.Year is null ? "" : $" · {row.Year}")
+                    · @files.Count bestanden
                 </p>
                 <ul>
-                    @foreach (var file in row.Group.Files.Take(8))
+                    @foreach (var file in files.Take(8))
                     {
                         <li class="small">
                             <div>@file.FullPath</div>
@@ -78,21 +112,25 @@
                         </li>
                     }
                 </ul>
-                @if (row.Group.Candidates.Count == 0)
+                @if (row.Lookup == LookupState.Pending)
                 {
-                    <p class="small muted">Geen TMDB-treffer. Controleer het token of de titel.</p>
+                    <p class="small muted">Wacht op The Movie Database...</p>
+                }
+                else if (row.Lookup == LookupState.Failed)
+                {
+                    <p class="small muted">Ophalen mislukt: @row.LookupError. Start 'Titels ophalen' opnieuw om het nog eens te proberen.</p>
                 }
                 else
                 {
                     <label>
                         <input type="checkbox" @bind="row.Include" /> Meenemen
                     </label>
-                    @for (var index = 0; index < row.Group.Candidates.Count; index++)
+                    @for (var index = 0; index < candidates.Count; index++)
                     {
                         var pick = index;
-                        var hit = row.Group.Candidates[pick];
+                        var hit = candidates[pick];
                         <label class="pick">
-                            <input type="radio" name="@row.Group.Key" checked="@(row.Pick == pick)" @onchange="() => row.Pick = pick" />
+                            <input type="radio" name="@row.Key" checked="@(row.Pick == pick)" @onchange="() => row.Pick = pick" />
                             <span>@hit.Title @(hit.Year is null ? "" : $"({hit.Year})") · @(hit.MediaType == "tv" ? "serie" : "film") · @hit.Score.ToString("0.00")</span>
                         </label>
                     }
@@ -102,95 +140,4 @@
     </section>
 }
 
-@code {
-    private string root = "";
-    private string status = "";
-    private string? error;
-    private bool busy;
-    private bool ScannerConfigured;
-    private (int Titles, int Files)? saved;
-    private List<ReviewRow> rows = [];
-    private CancellationTokenSource? cts;
 
-    protected override void OnInitialized()
-    {
-        root = Configuration["Library:Root"] ?? @"Z:\Speelfilms";
-        ScannerConfigured = !string.IsNullOrWhiteSpace(Configuration["Tmdb:ReadToken"]) ||
-            !string.IsNullOrWhiteSpace(Configuration["TMDB_READ_TOKEN"]);
-    }
-
-    private async Task StartScan()
-    {
-        busy = true;
-        error = null;
-        saved = null;
-        rows = [];
-        cts?.Dispose();
-        cts = new CancellationTokenSource();
-        try
-        {
-            var progress = new Progress<string>(message =>
-            {
-                status = message;
-                _ = InvokeAsync(StateHasChanged);
-            });
-            var groups = await Scanner.ScanAsync(root.Trim(), progress, cts.Token);
-            rows = groups.Select(group => new ReviewRow(group)).ToList();
-            var files = rows.Sum(row => row.Group.Files.Count);
-            var withExif = rows.Sum(row => row.Group.Files.Count(file => file.Exif.HasSignal));
-            status = $"{rows.Count} titels, {files} bestanden, {withExif} met EXIF uit het bestand.";
-        }
-        catch (OperationCanceledException)
-        {
-            status = "Scan gestopt.";
-        }
-        catch (Exception ex)
-        {
-            error = ex.Message;
-        }
-        finally
-        {
-            busy = false;
-        }
-    }
-
-    private async Task Save()
-    {
-        busy = true;
-        error = null;
-        try
-        {
-            cts?.Dispose();
-            cts = new CancellationTokenSource();
-            var picks = rows
-                .Where(row => row.Include && row.Chosen is not null)
-                .Select(row => (row.Group, row.Chosen!));
-            saved = await Scanner.SaveAsync(picks, cts.Token);
-            status = "Opgeslagen.";
-        }
-        catch (Exception ex)
-        {
-            error = ex.Message;
-        }
-        finally
-        {
-            busy = false;
-        }
-    }
-
-    private void Cancel() => cts?.Cancel();
-
-    public void Dispose() => cts?.Dispose();
-
-    private static string ExifLine(ExifFacts facts) =>
-        string.Join(" · ", new[] { facts.Title, facts.DateTaken, facts.Comment, facts.Make, facts.Model }.Where(value => !string.IsNullOrWhiteSpace(value)));
-
-    private sealed class ReviewRow(ScanGroup group)
-    {
-        public ScanGroup Group { get; } = group;
-        public bool Include { get; set; } = group.Best is { Score: >= 0.62 };
-        public int Pick { get; set; }
-        public TmdbHit? Chosen =>
-            Group.Candidates.Count == 0 ? null : Group.Candidates[Math.Clamp(Pick, 0, Group.Candidates.Count - 1)];
-    }
-}

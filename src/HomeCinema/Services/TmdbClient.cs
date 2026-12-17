@@ -51,6 +51,22 @@ public sealed class TmdbClient(HttpClient http, IConfiguration configuration)
         if (!IsConfigured || string.IsNullOrWhiteSpace(title))
             return [];
 
+        // File names often carry leftover release text after the title; retry with fewer trailing words.
+        var words = title.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var minimum = Math.Min(words.Length, 2);
+        for (var count = words.Length; count >= minimum && words.Length - count <= 6; count--)
+        {
+            var query = string.Join(' ', words.Take(count));
+            var hits = await SearchVariantAsync(query, title, year, kind, cancellationToken);
+            if (hits.Count > 0)
+                return hits;
+        }
+
+        return [];
+    }
+
+    private async Task<IReadOnlyList<TmdbHit>> SearchVariantAsync(string title, string guess, int? year, string kind, CancellationToken cancellationToken)
+    {
         var order = kind switch
         {
             "tv" => new[] { "tv", "movie" },
@@ -64,7 +80,7 @@ public sealed class TmdbClient(HttpClient http, IConfiguration configuration)
             var useYear = kind == "unknown" || kind == mediaType ? year : null;
             foreach (var hit in await SearchOneAsync(mediaType, title, useYear, cancellationToken))
             {
-                var score = Score(title, year, hit.Title, hit.OriginalTitle, hit.Year);
+                var score = Score(guess, year, hit.Title, hit.OriginalTitle, hit.Year);
                 if (mediaType != kind && kind != "unknown")
                     score = Math.Max(0, score - 0.06);
                 var candidate = hit with { Score = Math.Round(score, 2) };

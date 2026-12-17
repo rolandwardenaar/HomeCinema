@@ -18,14 +18,19 @@ public sealed record ScanGroup(
     public TmdbHit? Best => Candidates.FirstOrDefault();
 }
 
+public readonly record struct ScanCounts(int Read, int Reused);
+
 public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbClient tmdb)
 {
-    public async Task<IReadOnlyList<ScanGroup>> ScanAsync(string root, IProgress<string>? progress, CancellationToken cancellationToken)
+    /// <summary>
+    /// Walks the library and calls <paramref name="onFile"/> for every video file as soon as it is known.
+    /// </summary>
+    public async Task<ScanCounts> ScanFilesAsync(
+        string root, IProgress<string>? progress, Action<ScannedFile> onFile, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(root))
             throw new DirectoryNotFoundException($"Map niet gevonden: {root}");
 
-        var scanned = new List<ScannedFile>();
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = true,
@@ -33,6 +38,13 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
             AttributesToSkip = FileAttributes.None,
             ReturnSpecialDirectories = false,
         };
+
+        // Every file is stored right after it was read, so an interrupted scan resumes where it stopped.
+        await using var scanDb = await databases.CreateDbContextAsync(cancellationToken);
+        var stored = await scanDb.ScannedFiles.AsNoTracking()
+            .ToDictionaryAsync(item => item.FullPath, StringComparer.OrdinalIgnoreCase, cancellationToken);
+        var reused = 0;
+        var read = 0;
         foreach (var path in Directory.EnumerateFiles(root, "*", options))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -41,29 +53,56 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
             var parsed = NameParser.Parse(root, path);
             if (parsed is null)
                 continue;
+            progress?.Report(path);
+            var info = new FileInfo(path);
+            var size = info.Length;
+            var written = info.LastWriteTimeUtc.Ticks;
+            ExifFacts exif;
+            if (stored.TryGetValue(path, out var previous) && previous.SizeBytes == size && previous.LastWriteUtcTicks == written)
+            {
+                exif = new ExifFacts(previous.ExifTitle, previous.ExifDate, previous.ExifComment, previous.ExifMake, previous.ExifModel);
+                reused++;
+            }
+            else
+            {
+                // EXIF comes from the file bytes, not from a sidecar or the filename.
+                exif = FileExif.Read(path);
+                await StoreAsync(scanDb, previous, path, size, written, exif, cancellationToken);
+                read++;
+            }
 
-            // EXIF comes from the file bytes, not from a sidecar or the filename.
-            var exif = FileExif.Read(path);
             parsed = NameParser.ApplyExif(parsed, exif);
-            scanned.Add(new ScannedFile(path, new FileInfo(path).Length, parsed, exif));
-            if (scanned.Count % 25 == 0)
-                progress?.Report($"{scanned.Count} bestanden gelezen, EXIF uit het bestand.");
-            if (scanned.Count >= 3000)
+            onFile(new ScannedFile(path, size, parsed, exif));
+            // Only newly read files count, so a restarted scan keeps moving through the library.
+            if (read >= 3000)
                 break;
         }
 
-        var groups = Group(scanned);
-        var ready = new List<ScanGroup>(groups.Count);
-        for (var index = 0; index < groups.Count; index++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var group = groups[index];
-            progress?.Report($"The Movie Database {index + 1}/{groups.Count}: {group.Title}");
-            var candidates = await tmdb.SearchAsync(group.Title, group.Year, group.Kind, cancellationToken);
-            ready.Add(group with { Candidates = candidates });
-        }
+        return new ScanCounts(read, reused);
+    }
 
-        return ready;
+    private static async Task StoreAsync(
+        CinemaDb db, ScannedFileRecord? previous, string path, long size, long written, ExifFacts exif, CancellationToken cancellationToken)
+    {
+        var row = new ScannedFileRecord
+        {
+            FullPath = path,
+            SizeBytes = size,
+            LastWriteUtcTicks = written,
+            ExifTitle = exif.Title,
+            ExifDate = exif.DateTaken,
+            ExifComment = exif.Comment,
+            ExifMake = exif.Make,
+            ExifModel = exif.Model,
+            ScannedAt = DateTimeOffset.UtcNow,
+        };
+        if (previous is null)
+            db.ScannedFiles.Add(row);
+        else
+            db.Entry(row).State = EntityState.Modified;
+
+        await db.SaveChangesAsync(cancellationToken);
+        db.ChangeTracker.Clear();
     }
 
     public async Task<(int Titles, int Files)> SaveAsync(
@@ -76,8 +115,9 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
         foreach (var (group, chosen) in selections)
         {
             var details = await tmdb.DetailsAsync(chosen.MediaType, chosen.TmdbId, cancellationToken);
-            var title = await db.Titles.Include(item => item.Files)
-                .FirstOrDefaultAsync(item => item.TmdbId == details.TmdbId && item.MediaType == details.MediaType, cancellationToken);
+            var title = db.Titles.Local.FirstOrDefault(item => item.TmdbId == details.TmdbId && item.MediaType == details.MediaType)
+                ?? await db.Titles.Include(item => item.Files)
+                    .FirstOrDefaultAsync(item => item.TmdbId == details.TmdbId && item.MediaType == details.MediaType, cancellationToken);
             if (title is null)
             {
                 title = new TitleRecord { Id = Guid.NewGuid() };
@@ -137,30 +177,4 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
         await db.SaveChangesAsync(cancellationToken);
         return (titles, files);
     }
-
-    private static List<ScanGroup> Group(List<ScannedFile> files)
-    {
-        var map = new Dictionary<string, List<ScannedFile>>(StringComparer.Ordinal);
-        foreach (var file in files)
-        {
-            var key = file.Name.Kind == "tv" || file.Name.Season is not null || file.Name.Episode is not null
-                ? $"tv:{file.Name.Title.ToLowerInvariant()}"
-                : $"mv:{file.Name.Title.ToLowerInvariant()}:{file.Name.Year}";
-            if (!map.TryGetValue(key, out var list))
-            {
-                list = [];
-                map[key] = list;
-            }
-            list.Add(file);
-        }
-
-        return map.Select(pair =>
-        {
-            var first = pair.Value[0].Name;
-            var title = pair.Value.Select(item => item.Name.Title).OrderByDescending(value => value.Length).First();
-            var year = pair.Value.Select(item => item.Name.Year).FirstOrDefault(value => value is not null);
-            var kind = pair.Value.Any(item => item.Name.Kind == "tv") ? "tv" : first.Kind;
-            return new ScanGroup(pair.Key, title, year, kind, pair.Value, []);
-        }).OrderBy(group => group.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
-}

@@ -1,6 +1,7 @@
 using System.Text;
 using MetadataExtractor;
 using MetadataExtractor.Formats.Exif;
+using MetadataExtractor.Util;
 
 namespace HomeCinema.Services;
 
@@ -62,6 +63,11 @@ public static class FileExif
     private static ExifFacts FromLibrary(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+
+        // Unknown containers (.mpg, .vob, ...) would make ReadMetadata throw; let the byte scan handle them.
+        if (FileTypeDetector.DetectFileType(stream) == FileType.Unknown)
+            return ExifFacts.None;
+
         var directories = ImageMetadataReader.ReadMetadata(stream);
         string? title = null;
         string? date = null;

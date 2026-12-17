@@ -7,6 +7,25 @@ public sealed class CinemaDb(DbContextOptions<CinemaDb> options) : DbContext(opt
 {
     public DbSet<TitleRecord> Titles => Set<TitleRecord>();
     public DbSet<MediaFileRecord> Files => Set<MediaFileRecord>();
+    public DbSet<ScannedFileRecord> ScannedFiles => Set<ScannedFileRecord>();
+
+    // EnsureCreated does not add tables to an existing database, so older databases get the scan table here.
+    public async Task EnsureScanTableAsync(CancellationToken cancellationToken = default) =>
+        await Database.ExecuteSqlRawAsync(
+            """
+            CREATE TABLE IF NOT EXISTS "ScannedFiles" (
+                "FullPath" TEXT NOT NULL CONSTRAINT "PK_ScannedFiles" PRIMARY KEY,
+                "SizeBytes" INTEGER NOT NULL,
+                "LastWriteUtcTicks" INTEGER NOT NULL,
+                "ExifTitle" TEXT NULL,
+                "ExifDate" TEXT NULL,
+                "ExifComment" TEXT NULL,
+                "ExifMake" TEXT NULL,
+                "ExifModel" TEXT NULL,
+                "ScannedAt" TEXT NOT NULL
+            )
+            """,
+            cancellationToken);
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -19,6 +38,12 @@ public sealed class CinemaDb(DbContextOptions<CinemaDb> options) : DbContext(opt
                 .WithOne(file => file.Title!)
                 .HasForeignKey(file => file.TitleId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<ScannedFileRecord>(entity =>
+        {
+            entity.HasKey(file => file.FullPath);
+            entity.Property(file => file.FullPath).HasMaxLength(1200);
         });
 
         model.Entity<MediaFileRecord>(entity =>
