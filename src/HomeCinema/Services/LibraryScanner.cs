@@ -18,12 +18,12 @@ public sealed record ScanGroup(
     public TmdbHit? Best => Candidates.FirstOrDefault();
 }
 
-public readonly record struct ScanCounts(int Read, int Reused);
+public readonly record struct ScanCounts(int Read, int Reused, int AlreadyInLibrary = 0);
 
 public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbClient tmdb)
 {
     /// <summary>
-    /// Walks the library and calls <paramref name="onFile"/> for every video file as soon as it is known.
+    /// Walks the library and calls <paramref name="onFile"/> for each video not already linked to a title.
     /// </summary>
     public async Task<ScanCounts> ScanFilesAsync(
         string root, IProgress<string>? progress, Action<ScannedFile> onFile, CancellationToken cancellationToken)
@@ -43,8 +43,11 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
         await using var scanDb = await databases.CreateDbContextAsync(cancellationToken);
         var stored = await scanDb.ScannedFiles.AsNoTracking()
             .ToDictionaryAsync(item => item.FullPath, StringComparer.OrdinalIgnoreCase, cancellationToken);
+        var linkedPaths = (await scanDb.Files.AsNoTracking().Select(file => file.FullPath).ToListAsync(cancellationToken))
+            .Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var reused = 0;
         var read = 0;
+        var alreadyInLibrary = 0;
         foreach (var path in Directory.EnumerateFiles(root, "*", options))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -54,6 +57,12 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
             if (parsed is null)
                 continue;
             progress?.Report(path);
+            if (linkedPaths.Contains(Path.GetFullPath(path)))
+            {
+                alreadyInLibrary++;
+                continue;
+            }
+
             var info = new FileInfo(path);
             var size = info.Length;
             var written = info.LastWriteTimeUtc.Ticks;
@@ -78,7 +87,7 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
                 break;
         }
 
-        return new ScanCounts(read, reused);
+        return new ScanCounts(read, reused, alreadyInLibrary);
     }
 
     private static async Task StoreAsync(

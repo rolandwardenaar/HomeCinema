@@ -278,7 +278,7 @@ public sealed class ScanWorkflow(LibraryScanner scanner, TmdbClient tmdb) : IDis
                 Add(file);
             }, cts.Token);
             scanStatus = new JobStatus(false,
-                $"Scan klaar: {files} bestanden, {withExif} met EXIF uit het bestand ({counts.Reused} uit eerdere scan).", null, files, files);
+                $"Scan klaar: {files} nog niet gekoppelde bestanden, {withExif} met EXIF ({counts.Reused} uit eerdere scan); {counts.AlreadyInLibrary} al in de bibliotheek overgeslagen.", null, files, files);
         }
         catch (OperationCanceledException)
         {

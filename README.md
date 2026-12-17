@@ -36,4 +36,6 @@ Op de bibliotheekpagina zoek je lokaal op titel, oorspronkelijke titel of afleve
 3. Start de scan. Per bestand zie je of er EXIF uit het bestand kwam.
 4. Kies de juiste TMDB-titel en zet de selectie in de bibliotheek.
 
+Een volgende scan slaat bestanden over die op hetzelfde pad al aan de bibliotheek gekoppeld zijn. Nog niet opgeslagen bestanden en nieuwe afleveringen worden wel opnieuw aangeboden. Ook gewijzigde bestanden op hetzelfde gekoppelde pad worden overgeslagen; verwijder de titel eerst uit de bibliotheek om die opnieuw te scannen.
+
 Ondersteunde video: mkv, mp4, avi, m4v, wmv, mov, ts, m2ts, mpg, mpeg, webm, iso, vob, m2v, flv, divx. Samples en trailers worden overgeslagen. MKV heeft vaak geen EXIF; dan blijven map en bestandsnaam leidend. JPEG-EXIF, QuickTime (`©nam`, `©day`) en Matroska-tags (`TITLE`, `DATE`, `COMMENT`) worden wel uit het bestand gelezen.
