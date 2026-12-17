@@ -34,7 +34,7 @@ Op de bibliotheekpagina zoek je lokaal op titel, oorspronkelijke titel of afleve
 1. Open Scannen.
 2. Laat de map op `Z:\Speelfilms` staan, of wijs een andere map aan.
 3. Start de scan. Per bestand zie je of er EXIF uit het bestand kwam.
-4. Kies de juiste TMDB-titel en zet de selectie in de bibliotheek.
+4. Kies de juiste TMDB-titel en zet de selectie in de bibliotheek. Is een voorgestelde titel onjuist, kies dan **Andere titel zoeken** om met een andere zoekterm en eventueel een jaar opnieuw te zoeken op de pagina Niet gevonden.
 
 Een volgende scan slaat bestanden over die op hetzelfde pad al aan de bibliotheek gekoppeld zijn. Nog niet opgeslagen bestanden en nieuwe afleveringen worden wel opnieuw aangeboden. Ook gewijzigde bestanden op hetzelfde gekoppelde pad worden overgeslagen; verwijder de titel eerst uit de bibliotheek om die opnieuw te scannen.
 

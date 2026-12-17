@@ -2,6 +2,7 @@
 @inject LibraryScanner Scanner
 @inject ScanWorkflow Workflow
 @inject IConfiguration Configuration
+@inject NavigationManager Navigation
 @implements IDisposable
 @rendermode InteractiveServer
 
@@ -73,7 +74,7 @@
 @if (reviewCount > 0)
 {
     <section class="panel">
-        <p class="muted">@reviewCount titels zonder (gekozen) treffer staan op de pagina Niet gevonden, waar je zelf zoektermen kunt opgeven.</p>
+        <p class="muted">@reviewCount titels om zelf te zoeken staan op de pagina Niet gevonden.</p>
         <p><a class="btn quiet" href="/niet-gevonden">Naar niet gevonden</a></p>
     </section>
 }
@@ -133,6 +134,10 @@
                             <input type="radio" name="@row.Key" checked="@(row.Pick == pick)" @onchange="() => row.Pick = pick" />
                             <span>@hit.Title @(hit.Year is null ? "" : $"({hit.Year})") · @(hit.MediaType == "tv" ? "serie" : "film") · @hit.Score.ToString("0.00")</span>
                         </label>
+                    }
+                    @if (candidates.Count > 0)
+                    {
+                        <button class="btn quiet" disabled="@saving" @onclick="() => SearchAnotherTitle(row)">Andere titel zoeken</button>
                     }
                 }
             </article>

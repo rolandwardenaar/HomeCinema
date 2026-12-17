@@ -47,7 +47,7 @@ namespace HomeCinema.Components.Pages
                     {
                         if (disposed)
                             return;
-                        rows = Workflow.Groups().ToList();
+                        Reload();
                         StateHasChanged();
                     });
                 }
@@ -62,7 +62,19 @@ namespace HomeCinema.Components.Pages
             error = null;
             saved = null;
             Workflow.StartScan(root.Trim());
-            rows = Workflow.Groups().ToList();
+            Reload();
+        }
+
+        private void SearchAnotherTitle(GroupEntry row)
+        {
+            if (!Workflow.RequestReview(row.Key))
+            {
+                error = "Deze titel is niet meer beschikbaar om opnieuw te zoeken.";
+                Reload();
+                return;
+            }
+
+            Navigation.NavigateTo($"/niet-gevonden#zoek-{Uri.EscapeDataString(row.Key)}");
         }
 
         private async Task Save()
@@ -72,12 +84,12 @@ namespace HomeCinema.Components.Pages
             try
             {
                 var picks = rows
-                    .Where(row => row.Include && row.Chosen is not null)
+                    .Where(row => !row.NeedsReview && row.Include && row.Chosen is not null)
                     .Select(row => (Row: row, Group: row.ToGroup(), Chosen: row.Chosen!))
                     .ToList();
                 saved = await Scanner.SaveAsync(picks.Select(pick => (pick.Group, pick.Chosen)), lifetime.Token);
                 Workflow.Remove(picks.Select(pick => pick.Row.Key));
-                rows = Workflow.Groups().ToList();
+                Reload();
             }
             catch (Exception ex)
             {

@@ -37,9 +37,10 @@ public sealed class GroupEntry
     public bool Include { get; set; }
     public int Pick { get; set; }
     public bool ManuallySearched { get; private set; }
+    private volatile bool reviewRequested;
 
-    /// <summary>True when the automatic lookup found nothing, or the user searched by hand; these titles live on the review page.</summary>
-    public bool NeedsReview => lookup == LookupState.Done && (ManuallySearched || candidates.Count == 0);
+    /// <summary>True when the title requires a manual review on the review page.</summary>
+    public bool NeedsReview => lookup == LookupState.Done && (reviewRequested || ManuallySearched || candidates.Count == 0);
 
     public string Title
     {
@@ -103,6 +104,17 @@ public sealed class GroupEntry
         LookupError = null;
         ManuallySearched |= manual;
         lookup = LookupState.Done;
+    }
+
+    /// <summary>Moves a completed automatic match to manual review without selecting it for saving.</summary>
+    public bool RequestReview()
+    {
+        if (lookup != LookupState.Done || candidates.Count == 0)
+            return false;
+
+        Include = false;
+        reviewRequested = true;
+        return true;
     }
 
     public void Fail(string message)
@@ -208,6 +220,19 @@ public sealed class ScanWorkflow(LibraryScanner scanner, TmdbClient tmdb) : IDis
 
         Touch();
         _ = Task.Run(() => RunTitlesAsync(cts));
+        return true;
+    }
+
+    /// <summary>Moves an existing automatic match to the manual review page.</summary>
+    public bool RequestReview(string key)
+    {
+        lock (gate)
+        {
+            if (!groups.TryGetValue(key, out var entry) || !entry.RequestReview())
+                return false;
+        }
+
+        Touch();
         return true;
     }
 

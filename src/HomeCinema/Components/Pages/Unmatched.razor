@@ -8,7 +8,7 @@
 
 <h1>Niet gevonden</h1>
 <p class="lead">
-    Voor deze titels vond The Movie Database niets met de naam uit de bestandsnaam. Pas de zoekterm aan
+    Hier staan titels zonder treffer en titels waarvoor je zelf een andere treffer wilt zoeken. Pas de zoekterm aan
     (bijvoorbeeld alleen de echte titel) en zoek opnieuw. Een gevonden titel blijft hier staan tot je hem opslaat.
 </p>
 
@@ -29,7 +29,7 @@
 @if (rows.Count == 0)
 {
     <section class="panel">
-        <p class="muted">Er zijn geen titels zonder treffer.</p>
+        <p class="muted">Er zijn geen titels om zelf te zoeken.</p>
         <p><a class="btn quiet" href="/scannen">Naar scannen</a></p>
     </section>
 }
@@ -45,7 +45,7 @@ else
             var input = InputFor(row);
             var files = row.Files;
             var candidates = row.Candidates;
-            <article class="file">
+            <article class="file" id="@($"zoek-{row.Key}")">
                 <h3>@row.Title</h3>
                 <p class="small muted">
                     @(row.Kind == "tv" ? "Serie" : row.Kind == "movie" ? "Film" : "Onbekend")
