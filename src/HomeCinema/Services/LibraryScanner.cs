@@ -148,11 +148,17 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
 
             foreach (var file in group.Files)
             {
+                // FullPath is unique, so a file already stored under another title must be moved, not inserted again.
                 var row = title.Files.FirstOrDefault(item => item.FullPath == file.FullPath)
-                    ?? db.Files.Local.FirstOrDefault(item => item.FullPath == file.FullPath);
+                    ?? db.Files.Local.FirstOrDefault(item => item.FullPath == file.FullPath)
+                    ?? await db.Files.FirstOrDefaultAsync(item => item.FullPath == file.FullPath, cancellationToken);
                 if (row is null)
                 {
                     row = new MediaFileRecord { Id = Guid.NewGuid(), FullPath = file.FullPath };
+                    title.Files.Add(row);
+                }
+                else if (!title.Files.Contains(row))
+                {
                     title.Files.Add(row);
                 }
 

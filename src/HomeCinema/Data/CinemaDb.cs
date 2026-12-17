@@ -31,6 +31,8 @@ public sealed class CinemaDb(DbContextOptions<CinemaDb> options) : DbContext(opt
     {
         model.Entity<TitleRecord>(entity =>
         {
+            // Keys are assigned in code; without this EF treats a new entity with a key as existing and issues an UPDATE.
+            entity.Property(item => item.Id).ValueGeneratedNever();
             entity.HasIndex(item => new { item.TmdbId, item.MediaType }).IsUnique();
             entity.Property(item => item.Title).HasMaxLength(300);
             entity.Property(item => item.MediaType).HasMaxLength(8);
@@ -48,6 +50,7 @@ public sealed class CinemaDb(DbContextOptions<CinemaDb> options) : DbContext(opt
 
         model.Entity<MediaFileRecord>(entity =>
         {
+            entity.Property(file => file.Id).ValueGeneratedNever();
             entity.HasIndex(file => file.FullPath).IsUnique();
             entity.Property(file => file.FullPath).HasMaxLength(1200);
             entity.Property(file => file.FileName).HasMaxLength(400);
