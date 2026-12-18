@@ -20,7 +20,7 @@ public class ManualReviewTests
         using var http = new HttpClient(new SearchHandler());
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Tmdb:ReadToken"] = "test" }).Build();
         var scanner = LibraryScannerTests.CreateScanner(http, databases, configuration);
-        using var workflow = new ScanWorkflow(scanner, new TmdbClient(http, configuration));
+        using var workflow = new ScanWorkflow(scanner, LibraryScannerTests.CreateTmdbClient(http, configuration));
 
         try
         {

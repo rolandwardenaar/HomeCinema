@@ -84,7 +84,7 @@ public class LibraryRescanTests
             }
 
             var scanner = LibraryScannerTests.CreateScanner(http, new SqliteFactory(dbPath), configuration);
-            using var workflow = new ScanWorkflow(scanner, new TmdbClient(http, configuration));
+            using var workflow = new ScanWorkflow(scanner, LibraryScannerTests.CreateTmdbClient(http, configuration));
             Assert.True(workflow.StartScan(root));
             var deadline = DateTime.UtcNow.AddSeconds(15);
             while (workflow.ScanStatus.Running || workflow.TitlesStatus.Running)

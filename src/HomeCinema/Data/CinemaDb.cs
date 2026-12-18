@@ -9,6 +9,8 @@ public sealed class CinemaDb(DbContextOptions<CinemaDb> options) : DbContext(opt
     public DbSet<MediaFileRecord> Files => Set<MediaFileRecord>();
     public DbSet<ScannedFileRecord> ScannedFiles => Set<ScannedFileRecord>();
     public DbSet<BacklogRecord> Backlog => Set<BacklogRecord>();
+    public DbSet<TmdbRateLimitRecord> TmdbRateLimits => Set<TmdbRateLimitRecord>();
+    public DbSet<TmdbRateLimitSettingsRecord> TmdbRateLimitSettings => Set<TmdbRateLimitSettingsRecord>();
 
     /// <summary>Voegt de backlogtabel toe aan databases die al eerder zijn aangemaakt.</summary>
     public async Task EnsureBacklogTableAsync(CancellationToken cancellationToken = default) =>
@@ -58,9 +60,34 @@ public sealed class CinemaDb(DbContextOptions<CinemaDb> options) : DbContext(opt
         }
     }
 
+    public async Task EnsureRateLimitTableAsync(CancellationToken cancellationToken = default)
+    {
+        await Database.ExecuteSqlRawAsync(
+            """
+            CREATE TABLE IF NOT EXISTS "TmdbRateLimits" (
+                "UtcDay" TEXT NOT NULL CONSTRAINT "PK_TmdbRateLimits" PRIMARY KEY,
+                "RequestCount" INTEGER NOT NULL,
+                "UpdatedAtUtc" TEXT NOT NULL
+            )
+            """,
+            cancellationToken);
+        await Database.ExecuteSqlRawAsync(
+            """
+            CREATE TABLE IF NOT EXISTS "TmdbRateLimitSettings" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_TmdbRateLimitSettings" PRIMARY KEY CHECK ("Id" = 1),
+                "DailySoftLimit" INTEGER NOT NULL,
+                "BurstLimitPer10Seconds" INTEGER NOT NULL,
+                "MaxRetryOn429" INTEGER NOT NULL
+            )
+            """,
+            cancellationToken);
+    }
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<BacklogRecord>().Property(item => item.Id).ValueGeneratedNever();
+        model.Entity<TmdbRateLimitRecord>().HasKey(item => item.UtcDay);
+        model.Entity<TmdbRateLimitSettingsRecord>().HasKey(item => item.Id);
         model.Entity<TitleRecord>(entity =>
         {
             // Keys are assigned in code; without this EF treats a new entity with a key as existing and issues an UPDATE.

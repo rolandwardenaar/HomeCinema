@@ -137,7 +137,7 @@ public class ScanWorkflowTests
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Tmdb:ReadToken"] = "test-token" })
             .Build();
         var scanner = LibraryScannerTests.CreateScanner(http, new SqliteFactory(Path.Combine(root, "cache.db")), configuration);
-        return new ScanWorkflow(scanner, new TmdbClient(http, configuration));
+        return new ScanWorkflow(scanner, LibraryScannerTests.CreateTmdbClient(http, configuration));
     }
 
     private static async Task Until(Func<bool> condition)

@@ -1,8 +1,10 @@
 using HomeCinema.Data;
+using HomeCinema.Models;
 using HomeCinema.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace HomeCinema.Tests;
@@ -252,9 +254,21 @@ public class LibraryScannerTests
         return root;
     }
 
+    internal static TmdbClient CreateTmdbClient(HttpClient http, IConfiguration? configuration = null) =>
+        new(http, configuration ?? new ConfigurationBuilder().Build(), new TestTmdbOptionsMonitor(new TmdbOptions()));
+
     internal static LibraryScanner CreateScanner(HttpClient http, IDbContextFactory<CinemaDb>? databases, IConfiguration? configuration = null) =>
         new(databases ?? new SqliteFactory(Path.Combine(Path.GetTempPath(), $"homecinema-unused-{Guid.NewGuid():N}.db")),
-            new TmdbClient(http, configuration ?? new ConfigurationBuilder().Build()));
+            CreateTmdbClient(http, configuration));
+
+    private sealed class TestTmdbOptionsMonitor(TmdbOptions value) : IOptionsMonitor<TmdbOptions>
+    {
+        public TmdbOptions CurrentValue => value;
+
+        public TmdbOptions Get(string? name) => value;
+
+        public IDisposable? OnChange(Action<TmdbOptions, string?> listener) => null;
+    }
 
     private static async Task<List<ScannedFile>> Scan(LibraryScanner scanner, string root)
     {

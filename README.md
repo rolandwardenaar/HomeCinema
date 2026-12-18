@@ -25,6 +25,8 @@ Op PowerShell: `$env:Tmdb__ReadToken = "plak-hier-het-token"`.
 
 `appsettings.json` houdt `Tmdb:ReadToken` leeg. Staat het token ergens publiek, maak dan een nieuw token aan in je TMDB-account en gebruik dat.
 
+Via **TMDB-limiet** in de navigatie kun je de daglimiet, het maximale aanvraagtempo per 10 seconden en retries na HTTP 429 aanpassen. De instellingen worden in de lokale SQLite-database bewaard en gelden direct. De pagina toont het resterende dagbudget, de actuele 10-secondenruimte en het dagelijkse gebruik van de afgelopen 14 dagen. Dagtotalen tellen ook retries mee; een daglimiet van `0` schakelt de daglimiet uit.
+
 ## Zoeken in de bibliotheek
 
 Op de bibliotheekpagina zoek je lokaal op titel, oorspronkelijke titel of afleveringsnaam en filter je op jaar, genre, waarderingsscore, leeftijdsclassificatie, type en filmsoort. Het leeftijdsfilter toont titels met een bekende Nederlandse classificatie die niet hoger is dan de gekozen leeftijd. Titels zonder bekende Nederlandse classificatie worden daarbij uitgesloten. De exacte classificatiefilter toont ook buitenlandse classificaties, met het bijbehorende land. Controleer zelf of de inhoud geschikt is: een leeftijdsclassificatie is geen garantie. Bij afleveringen worden jaar, genre, score en classificatie van de serie gebruikt. Animatie wordt herkend aan het opgeslagen genre; stop-motion aan opgeslagen tags. Ontbrekende metadata kan ervoor zorgen dat titels niet bij een filter verschijnen. Zoeken zelf doet geen aanvraag aan TMDB.

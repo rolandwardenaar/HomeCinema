@@ -1,0 +1,216 @@
+@page "/tmdb-limiet"
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@inject TmdbRateLimitConfiguration Configuration
+@inject TmdbRateLimitHandler RateLimitHandler
+@inject ILogger<TmdbRateLimits> Logger
+@implements IAsyncDisposable
+@rendermode InteractiveServer
+
+<PageTitle>TMDB-limiet</PageTitle>
+
+<h1>TMDB-limiet</h1>
+<p class="lead">Stel het aanvraagtempo in en houd het gebruik van TMDB bij.</p>
+
+@if (error is not null)
+{
+    <p class="error" role="alert">@error</p>
+}
+@if (message is not null)
+{
+    <p class="success" role="status">@message</p>
+}
+
+<section class="panel" aria-labelledby="limits-heading">
+    <h2 id="limits-heading">Limieten instellen</h2>
+    <p class="small muted">Wijzigingen worden direct actief en blijven bewaard. Een daglimiet van 0 betekent onbeperkt.</p>
+    <EditForm Model="form" OnValidSubmit="SaveAsync" FormName="tmdb-rate-limits">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+        <div class="rate-limit-form">
+            <label>Daglimiet (0 = onbeperkt)
+                <InputNumber @bind-Value="form.DailySoftLimit" min="0" />
+                <ValidationMessage For="() => form.DailySoftLimit" />
+            </label>
+            <label>Aanvragen per 10 seconden
+                <InputNumber @bind-Value="form.BurstLimitPer10Seconds" min="1" />
+                <ValidationMessage For="() => form.BurstLimitPer10Seconds" />
+            </label>
+            <label>Retries na HTTP 429
+                <InputNumber @bind-Value="form.MaxRetryOn429" min="0" />
+                <ValidationMessage For="() => form.MaxRetryOn429" />
+            </label>
+        </div>
+        <button class="btn" type="submit" disabled="@saving">@(saving ? "Opslaan..." : "Limieten opslaan")</button>
+    </EditForm>
+</section>
+
+<section class="panel" aria-labelledby="usage-heading">
+    <div class="rate-heading">
+        <div>
+            <h2 id="usage-heading">Verbruik vandaag</h2>
+            <p class="small muted">Automatisch bijgewerkt · UTC-dag · inclusief retries</p>
+        </div>
+        <button class="btn quiet" @onclick="RefreshUsageAsync">Nu verversen</button>
+    </div>
+    @if (usage is null)
+    {
+        <p class="muted">Gebruik laden...</p>
+    }
+    else
+    {
+        <div class="rate-cards">
+            <article class="rate-card">
+                <span class="small muted">Aanvragen vandaag</span>
+                <strong>@usage.RequestsToday.ToString("N0", CultureInfo.GetCultureInfo("nl-NL"))</strong>
+                @if (usage.Limits.DailySoftLimit == 0)
+                {
+                    <span class="small muted">Geen daglimiet ingesteld</span>
+                }
+                else
+                {
+                    <progress max="@usage.Limits.DailySoftLimit" value="@Math.Min(usage.RequestsToday, usage.Limits.DailySoftLimit)" aria-label="Daglimiet gebruikt"></progress>
+                    <span class="small muted">Nog @usage.RemainingToday?.ToString("N0", CultureInfo.GetCultureInfo("nl-NL")) beschikbaar van @usage.Limits.DailySoftLimit.ToString("N0", CultureInfo.GetCultureInfo("nl-NL"))</span>
+                }
+            </article>
+            <article class="rate-card">
+                <span class="small muted">Laatste 10 seconden</span>
+                <strong>@usage.RequestsInCurrentWindow / @usage.Limits.BurstLimitPer10Seconds</strong>
+                <progress max="@usage.Limits.BurstLimitPer10Seconds" value="@Math.Min(usage.RequestsInCurrentWindow, usage.Limits.BurstLimitPer10Seconds)" aria-label="Limiet in het huidige 10-secondenvenster gebruikt"></progress>
+                <span class="small muted">Nog @usage.RemainingInCurrentWindow beschikbaar</span>
+            </article>
+            <article class="rate-card">
+                <span class="small muted">Retries bij HTTP 429</span>
+                <strong>@usage.Limits.MaxRetryOn429</strong>
+                <span class="small muted">Maximaal per aanvraag</span>
+            </article>
+        </div>
+    }
+</section>
+
+<section class="panel" aria-labelledby="history-heading">
+    <h2 id="history-heading">Dagelijks gebruik · afgelopen 14 dagen</h2>
+    @if (usage is null)
+    {
+        <p class="muted">Geschiedenis laden...</p>
+    }
+    else
+    {
+        var peak = Math.Max(1, usage.History.Max(item => item.Requests));
+        <div class="rate-history">
+            @foreach (var day in usage.History)
+            {
+                var width = (int)Math.Round(day.Requests * 100d / peak);
+                <div class="rate-history-row" @key="day.Day">
+                    <time datetime="@day.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)">@day.Day.ToString("dd MMM", CultureInfo.GetCultureInfo("nl-NL"))</time>
+                    <div class="rate-bar" aria-hidden="true"><span style="width: @width%"></span></div>
+                    <strong>@day.Requests.ToString("N0", CultureInfo.GetCultureInfo("nl-NL"))</strong>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private readonly CancellationTokenSource refreshCancellation = new();
+    private readonly RateLimitForm form = new();
+    private TmdbRateLimitUsage? usage;
+    private Task? refreshTask;
+    private string? error;
+    private string? message;
+    private bool saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var current = Configuration.Current;
+        form.DailySoftLimit = current.DailySoftLimit;
+        form.BurstLimitPer10Seconds = current.BurstLimitPer10Seconds;
+        form.MaxRetryOn429 = current.MaxRetryOn429;
+        await RefreshUsageAsync();
+        refreshTask = RefreshLoopAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        error = null;
+        message = null;
+        try
+        {
+            await Configuration.SaveAsync(new TmdbRateLimitValues(
+                form.DailySoftLimit,
+                form.BurstLimitPer10Seconds,
+                form.MaxRetryOn429), refreshCancellation.Token);
+            message = "De TMDB-limieten zijn opgeslagen en direct actief.";
+            await RefreshUsageAsync();
+        }
+        catch (OperationCanceledException) when (refreshCancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "TMDB-limieten opslaan is mislukt.");
+            error = $"De limieten konden niet worden opgeslagen: {exception.Message}";
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task RefreshUsageAsync()
+    {
+        try
+        {
+            usage = await RateLimitHandler.GetUsageAsync(refreshCancellation.Token);
+            error = null;
+        }
+        catch (OperationCanceledException) when (refreshCancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "TMDB-gebruik kon niet worden geladen.");
+            error = $"TMDB-gebruik kon niet worden geladen: {exception.Message}";
+        }
+    }
+
+    private async Task RefreshLoopAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(refreshCancellation.Token))
+            {
+                await InvokeAsync(async () =>
+                {
+                    await RefreshUsageAsync();
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException) when (refreshCancellation.IsCancellationRequested)
+        {
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        refreshCancellation.Cancel();
+        if (refreshTask is not null)
+            await refreshTask;
+        refreshCancellation.Dispose();
+    }
+
+    private sealed class RateLimitForm
+    {
+        [Range(0, int.MaxValue, ErrorMessage = "De daglimiet moet 0 of hoger zijn.")]
+        public int DailySoftLimit { get; set; }
+
+        [Range(1, int.MaxValue, ErrorMessage = "De limiet per 10 seconden moet minimaal 1 zijn.")]
+        public int BurstLimitPer10Seconds { get; set; }
+
+        [Range(0, int.MaxValue, ErrorMessage = "Het aantal retries moet 0 of hoger zijn.")]
+        public int MaxRetryOn429 { get; set; }
+    }
+}

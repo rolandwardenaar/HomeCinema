@@ -1,5 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using HomeCinema.Models;
+using Microsoft.Extensions.Options;
 
 namespace HomeCinema.Services;
 
@@ -37,10 +39,8 @@ public sealed record TmdbDetails(
 
 public sealed record TmdbEpisode(int Number, string Name, string Overview, string? AirDate);
 
-public sealed class TmdbClient(HttpClient http, IConfiguration configuration)
+public sealed class TmdbClient(HttpClient http, IConfiguration configuration, IOptionsMonitor<TmdbOptions> options)
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Token);
 
     private string? Token =>
@@ -241,8 +241,8 @@ public sealed class TmdbClient(HttpClient http, IConfiguration configuration)
         return hits;
     }
 
-    private async Task<JsonDocument> GetAsync(string path, Dictionary<string, string?> parameters, CancellationToken cancellationToken)
-        => (await GetAsync(path, parameters, cancellationToken, notFoundAsNull: false))!;
+    private Task<JsonDocument> GetAsync(string path, Dictionary<string, string?> parameters, CancellationToken cancellationToken)
+        => GetAsync(path, parameters, cancellationToken, notFoundAsNull: false)!;
 
     private async Task<JsonDocument?> GetAsync(string path, Dictionary<string, string?> parameters, CancellationToken cancellationToken, bool notFoundAsNull)
     {
@@ -254,15 +254,25 @@ public sealed class TmdbClient(HttpClient http, IConfiguration configuration)
                 query.Add($"{Uri.EscapeDataString(key)}={Uri.EscapeDataString(value)}");
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.themoviedb.org/3{path}?{string.Join('&', query)}");
+        var configuredBaseUrl = options.CurrentValue.BaseUrl;
+        var baseUri = http.BaseAddress
+            ?? new Uri(string.IsNullOrWhiteSpace(configuredBaseUrl) ? "https://api.themoviedb.org/3/" : configuredBaseUrl);
+        if (!baseUri.AbsoluteUri.EndsWith('/'))
+            baseUri = new Uri(baseUri.AbsoluteUri + "/");
+
+        var requestUri = new Uri(baseUri, $"{path.TrimStart('/')}?{string.Join('&', query)}");
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        using var response = await http.SendAsync(request, cancellationToken);
+
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         if (notFoundAsNull && response.StatusCode == System.Net.HttpStatusCode.NotFound)
             return null;
 
         response.EnsureSuccessStatusCode();
-        return JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
     }
 
     private static TmdbDetails Map(

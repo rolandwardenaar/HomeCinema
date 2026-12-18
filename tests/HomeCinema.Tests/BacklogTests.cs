@@ -22,7 +22,7 @@ public class BacklogTests
         var factory = new SqliteFactory(databasePath);
         using var http = new HttpClient(new BacklogHandler());
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Tmdb:ReadToken"] = "test" }).Build();
-        var tmdb = new TmdbClient(http, configuration);
+        var tmdb = LibraryScannerTests.CreateTmdbClient(http, configuration);
         var scanner = new LibraryScanner(factory, tmdb);
         var store = new BacklogStore(factory);
         using var workflow = new ScanWorkflow(scanner, tmdb);
