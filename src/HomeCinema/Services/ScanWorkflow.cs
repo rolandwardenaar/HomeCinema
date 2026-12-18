@@ -148,6 +148,7 @@ public sealed class ScanWorkflow(LibraryScanner scanner, TmdbClient tmdb) : IDis
     private long version;
     private string? root;
     private bool disposed;
+    private bool backlogWriting;
 
     public JobStatus ScanStatus => scanStatus;
     public JobStatus TitlesStatus => titlesStatus;
@@ -180,7 +181,7 @@ public sealed class ScanWorkflow(LibraryScanner scanner, TmdbClient tmdb) : IDis
         CancellationTokenSource cts;
         lock (gate)
         {
-            if (disposed || scanStatus.Running)
+            if (disposed || scanStatus.Running || backlogWriting)
                 return false;
             if (!string.Equals(root, folder, StringComparison.OrdinalIgnoreCase))
             {
@@ -251,6 +252,33 @@ public sealed class ScanWorkflow(LibraryScanner scanner, TmdbClient tmdb) : IDis
         return hits.Count;
     }
 
+    /// <summary>Bewaart een volledige scangroep en verwijdert die pas daarna uit de werkvoorraad.</summary>
+    public async Task MoveToBacklogAsync(string key, BacklogStore backlog, string query, int? year, CancellationToken cancellationToken)
+    {
+        GroupEntry entry;
+        lock (gate)
+        {
+            if (disposed || scanStatus.Running || backlogWriting)
+                throw new InvalidOperationException("Wacht tot de scan en het opslaan in de backlog klaar zijn.");
+            if (!groups.TryGetValue(key, out entry!) || !entry.NeedsReview)
+                throw new InvalidOperationException("Deze titel is niet meer beschikbaar voor de backlog.");
+            backlogWriting = true;
+        }
+
+        try
+        {
+            await backlog.AddAsync(entry.ToGroup(), query, year, cancellationToken);
+            lock (gate)
+                groups.Remove(key);
+            Touch();
+        }
+        finally
+        {
+            lock (gate)
+                backlogWriting = false;
+        }
+    }
+
     public void CancelScan()
     {
         lock (gate)
@@ -303,7 +331,7 @@ public sealed class ScanWorkflow(LibraryScanner scanner, TmdbClient tmdb) : IDis
                 Add(file);
             }, cts.Token);
             scanStatus = new JobStatus(false,
-                $"Scan klaar: {files} nog niet gekoppelde bestanden, {withExif} met EXIF ({counts.Reused} uit eerdere scan); {counts.AlreadyInLibrary} al in de bibliotheek overgeslagen.", null, files, files);
+                $"Scan klaar: {files} nog niet gekoppelde bestanden, {withExif} met EXIF ({counts.Reused} uit eerdere scan); {counts.AlreadyInLibrary} al in de bibliotheek overgeslagen; {counts.InBacklog} in de backlog overgeslagen.", null, files, files);
         }
         catch (OperationCanceledException)
         {

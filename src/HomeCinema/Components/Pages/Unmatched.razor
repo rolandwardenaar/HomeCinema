@@ -1,6 +1,7 @@
 @page "/niet-gevonden"
 @inject ScanWorkflow Workflow
 @inject LibraryScanner Scanner
+@inject BacklogStore Backlog
 @implements IDisposable
 @rendermode InteractiveServer
 
@@ -15,6 +16,11 @@
 @if (!string.IsNullOrWhiteSpace(error))
 {
     <p class="error">@error</p>
+}
+
+@if (backlogSaved)
+{
+    <section class="panel"><p>Titel bewaard in de backlog.</p><a href="/backlog">Naar backlog</a></section>
 }
 
 @if (saved is not null)
@@ -38,7 +44,7 @@ else
     <section class="panel">
         <div class="row" style="justify-content: space-between">
             <p class="muted">@rows.Count titels, @rows.Count(row => row.Include && row.Chosen is not null) klaar om op te slaan.</p>
-            <button class="btn" disabled="@(saving || !rows.Any(row => row.Include && row.Chosen is not null))" @onclick="Save">Zet in bibliotheek</button>
+            <button class="btn" disabled="@(saving || rows.Any(row => InputFor(row).Busy) || !rows.Any(row => row.Include && row.Chosen is not null))" @onclick="Save">Zet in bibliotheek</button>
         </div>
         @foreach (var row in rows)
         {
@@ -59,13 +65,18 @@ else
                     }
                 </ul>
                 <div class="row">
-                    <input type="text" placeholder="Zoekterm" aria-label="Zoekterm" @bind="input.Query" @bind:event="oninput"
+                    <input type="text" placeholder="Zoekterm" aria-label="Zoekterm" @bind="input.Query" @bind:event="oninput" disabled="@(input.Busy || saving)"
                            @onkeydown="args => OnKey(row, args)" />
-                    <input type="text" placeholder="Jaar" aria-label="Jaar" size="5" style="max-width: 6rem" @bind="input.Year" />
-                    <button class="btn" disabled="@(input.Busy || string.IsNullOrWhiteSpace(input.Query))" @onclick="() => SearchAsync(row)">
-                        @(input.Busy ? "Zoeken..." : "Zoeken")
+                    <input type="text" placeholder="Jaar" aria-label="Jaar" size="5" style="max-width: 6rem" @bind="input.Year" disabled="@(input.Busy || saving)" />
+                    <button class="btn" disabled="@(input.Busy || saving || string.IsNullOrWhiteSpace(input.Query))" @onclick="() => SearchAsync(row)">
+                        @(input.Busy ? "Bezig..." : "Zoeken")
                     </button>
+                    <button class="btn quiet" disabled="@(input.Busy || saving || Workflow.ScanStatus.Running)" @onclick="() => MoveToBacklogAsync(row)">Zet in backlog</button>
                 </div>
+                @if (Workflow.ScanStatus.Running)
+                {
+                    <p class="small muted">Wacht tot de scan klaar is om alle bestanden van deze titel in de backlog te bewaren.</p>
+                }
                 @if (input.Message is { } message)
                 {
                     <p class="small muted">@message</p>

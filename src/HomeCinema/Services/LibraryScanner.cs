@@ -18,7 +18,7 @@ public sealed record ScanGroup(
     public TmdbHit? Best => Candidates.FirstOrDefault();
 }
 
-public readonly record struct ScanCounts(int Read, int Reused, int AlreadyInLibrary = 0);
+public readonly record struct ScanCounts(int Read, int Reused, int AlreadyInLibrary = 0, int InBacklog = 0);
 
 public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbClient tmdb)
 {
@@ -45,9 +45,13 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
             .ToDictionaryAsync(item => item.FullPath, StringComparer.OrdinalIgnoreCase, cancellationToken);
         var linkedPaths = (await scanDb.Files.AsNoTracking().Select(file => file.FullPath).ToListAsync(cancellationToken))
             .Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var backlogGroups = await scanDb.Backlog.AsNoTracking().Select(item => item.GroupJson).ToListAsync(cancellationToken);
+        var backlogPaths = backlogGroups.Select(BacklogStore.ReadGroup).SelectMany(group => group.Files)
+            .Select(file => Path.GetFullPath(file.FullPath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var reused = 0;
         var read = 0;
         var alreadyInLibrary = 0;
+        var inBacklog = 0;
         foreach (var path in Directory.EnumerateFiles(root, "*", options))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -60,6 +64,11 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
             if (linkedPaths.Contains(Path.GetFullPath(path)))
             {
                 alreadyInLibrary++;
+                continue;
+            }
+            if (backlogPaths.Contains(Path.GetFullPath(path)))
+            {
+                inBacklog++;
                 continue;
             }
 
@@ -87,7 +96,7 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
                 break;
         }
 
-        return new ScanCounts(read, reused, alreadyInLibrary);
+        return new ScanCounts(read, reused, alreadyInLibrary, inBacklog);
     }
 
     private static async Task StoreAsync(
@@ -119,6 +128,22 @@ public sealed class LibraryScanner(IDbContextFactory<CinemaDb> databases, TmdbCl
         CancellationToken cancellationToken)
     {
         await using var db = await databases.CreateDbContextAsync(cancellationToken);
+        return await SaveCoreAsync(db, selections, cancellationToken);
+    }
+
+    /// <summary>Verplaatst een backlogitem en zijn bestanden in één databasebewerking naar de bibliotheek.</summary>
+    public async Task<(int Titles, int Files)> SaveBacklogAsync(Guid id, TmdbHit chosen, CancellationToken cancellationToken)
+    {
+        await using var db = await databases.CreateDbContextAsync(cancellationToken);
+        var item = await db.Backlog.SingleAsync(entry => entry.Id == id, cancellationToken);
+        var group = BacklogStore.ReadGroup(item.GroupJson);
+        db.Backlog.Remove(item);
+        return await SaveCoreAsync(db, [(group, chosen)], cancellationToken);
+    }
+
+    private async Task<(int Titles, int Files)> SaveCoreAsync(
+        CinemaDb db, IEnumerable<(ScanGroup Group, TmdbHit Chosen)> selections, CancellationToken cancellationToken)
+    {
         var titles = 0;
         var files = 0;
         foreach (var (group, chosen) in selections)

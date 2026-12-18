@@ -8,6 +8,19 @@ public sealed class CinemaDb(DbContextOptions<CinemaDb> options) : DbContext(opt
     public DbSet<TitleRecord> Titles => Set<TitleRecord>();
     public DbSet<MediaFileRecord> Files => Set<MediaFileRecord>();
     public DbSet<ScannedFileRecord> ScannedFiles => Set<ScannedFileRecord>();
+    public DbSet<BacklogRecord> Backlog => Set<BacklogRecord>();
+
+    /// <summary>Voegt de backlogtabel toe aan databases die al eerder zijn aangemaakt.</summary>
+    public async Task EnsureBacklogTableAsync(CancellationToken cancellationToken = default) =>
+        await Database.ExecuteSqlRawAsync(
+            """
+            CREATE TABLE IF NOT EXISTS "Backlog" (
+                "Id" TEXT NOT NULL CONSTRAINT "PK_Backlog" PRIMARY KEY,
+                "GroupJson" TEXT NOT NULL,
+                "Query" TEXT NOT NULL,
+                "SearchYear" INTEGER NULL
+            )
+            """, cancellationToken);
 
     // EnsureCreated does not add tables to an existing database, so older databases get the scan table here.
     public async Task EnsureScanTableAsync(CancellationToken cancellationToken = default) =>
@@ -47,6 +60,7 @@ public sealed class CinemaDb(DbContextOptions<CinemaDb> options) : DbContext(opt
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        model.Entity<BacklogRecord>().Property(item => item.Id).ValueGeneratedNever();
         model.Entity<TitleRecord>(entity =>
         {
             // Keys are assigned in code; without this EF treats a new entity with a key as existing and issues an UPDATE.

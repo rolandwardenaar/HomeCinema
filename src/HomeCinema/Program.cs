@@ -16,6 +16,7 @@ builder.Services.AddHttpClient<TmdbClient>(client => client.Timeout = TimeSpan.F
     .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
 builder.Services.AddSingleton<LibraryScanner>();
 builder.Services.AddSingleton<ScanWorkflow>();
+builder.Services.AddSingleton<BacklogStore>();
 
 var app = builder.Build();
 
@@ -26,6 +27,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await db.Database.EnsureCreatedAsync();
     await db.EnsureScanTableAsync();
     await db.EnsureEpisodeColumnsAsync();
+    await db.EnsureBacklogTableAsync();
 }
 
 if (!app.Environment.IsDevelopment())

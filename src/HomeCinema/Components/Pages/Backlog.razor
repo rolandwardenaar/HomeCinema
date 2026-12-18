@@ -1,0 +1,79 @@
+@page "/backlog"
+@inject BacklogStore Store
+@inject LibraryScanner Scanner
+@inject TmdbClient Tmdb
+@implements IAsyncDisposable
+@rendermode InteractiveServer
+
+<PageTitle>Backlog</PageTitle>
+<h1>Backlog</h1>
+<p class="lead">Titels die je later opnieuw wilt zoeken. De bestanden blijven op hun oorspronkelijke locatie.</p>
+@if (error is not null)
+{
+    <p class="error">@error</p>
+}
+@if (rows is null && error is null)
+{
+    <p class="muted">Backlog laden...</p>
+}
+else if (rows is null)
+{
+    <p>De backlog kon niet worden geladen. Vernieuw de pagina om opnieuw te proberen.</p>
+}
+else if (rows.Count == 0)
+{
+    <section class="panel"><p>De backlog is leeg.</p><a href="/niet-gevonden">Naar niet gevonden</a></section>
+}
+else
+{
+    @foreach (var row in rows)
+    {
+        <article class="panel" @key="row.Id">
+            <h2>@row.Group.Title</h2>
+            <p class="small muted">@row.Group.Files.Count bestanden</p>
+            <ul>
+                @foreach (var file in row.Group.Files)
+                {
+                    <li class="small">@file.FullPath</li>
+                }
+            </ul>
+            <div class="row">
+                <label>Zoekterm
+                    <input type="text" @bind="row.Query" @bind:event="oninput" @bind:after="() => ClearResults(row)" disabled="@row.Busy" />
+                </label>
+                <label>Jaar
+                    <input type="text" @bind="row.Year" @bind:event="oninput" @bind:after="() => ClearResults(row)" disabled="@row.Busy" />
+                </label>
+                <button class="btn quiet" disabled="@row.Busy" @onclick="() => SaveTerms(row)">Zoektermen bewaren</button>
+                <button class="btn" disabled="@row.Busy" @onclick="() => Search(row)">Zoek op TMDB</button>
+            </div>
+            @if (row.Message is not null)
+            {
+                <p class="small" role="status">@row.Message</p>
+            }
+            @if (row.Hits.Count > 0)
+            {
+                @for (var index = 0; index < row.Hits.Count; index++)
+                {
+                    var pick = index;
+                    var hit = row.Hits[pick];
+                    <label class="pick">
+                        <input type="radio" name="@($"backlog-{row.Id}")" checked="@(row.Pick == pick)" @onchange="() => row.Pick = pick" disabled="@row.Busy" />
+                        <span>@hit.Title @(hit.Year is null ? "" : $"({hit.Year})") · @(hit.MediaType == "tv" ? "serie" : "film") · @hit.Score.ToString("0.00")</span>
+                    </label>
+                }
+                <button class="btn" disabled="@row.Busy" @onclick="() => SaveToLibrary(row)">Zet in bibliotheek</button>
+            }
+            @if (!row.ConfirmDelete)
+            {
+                <button class="btn quiet" disabled="@row.Busy" @onclick="() => row.ConfirmDelete = true">Uit backlog verwijderen</button>
+            }
+            else
+            {
+                <p>Alleen uit de backlog verwijderen? De bestanden blijven op schijf en kunnen opnieuw worden gescand.</p>
+                <button class="btn quiet" disabled="@row.Busy" @onclick="() => Delete(row)">Verwijderen bevestigen</button>
+                <button class="btn quiet" disabled="@row.Busy" @onclick="() => row.ConfirmDelete = false">Annuleren</button>
+            }
+        </article>
+    }
+}

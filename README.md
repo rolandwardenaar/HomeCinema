@@ -36,6 +36,8 @@ Op de bibliotheekpagina zoek je lokaal op titel, oorspronkelijke titel of afleve
 3. Start de scan. Per bestand zie je of er EXIF uit het bestand kwam.
 4. Kies de juiste TMDB-titel en zet de selectie in de bibliotheek. Is een voorgestelde titel onjuist, kies dan **Andere titel zoeken** om met een andere zoekterm en eventueel een jaar opnieuw te zoeken op de pagina Niet gevonden.
 
-Een volgende scan slaat bestanden over die op hetzelfde pad al aan de bibliotheek gekoppeld zijn. Nog niet opgeslagen bestanden en nieuwe afleveringen worden wel opnieuw aangeboden. Ook gewijzigde bestanden op hetzelfde gekoppelde pad worden overgeslagen; verwijder de titel eerst uit de bibliotheek om die opnieuw te scannen.
+Op **Niet gevonden** kun je na afloop van de scan een titel met **Zet in backlog** bewaren, ook als handmatig zoeken geen resultaat oplevert. De bestanden en zoektermen blijven na herstart bewaard. Open **Backlog** om zoektermen te wijzigen, opnieuw bij TMDB te zoeken en een treffer in de bibliotheek te zetten. Verwijder je een item uit de backlog, dan kunnen de bestanden bij een volgende scan opnieuw verschijnen; de bestanden op schijf blijven staan.
+
+Een volgende scan slaat bestanden over die op hetzelfde pad al aan de bibliotheek of aan de backlog gekoppeld zijn. Nog niet opgeslagen bestanden en nieuwe afleveringen worden wel opnieuw aangeboden. Ook gewijzigde bestanden op hetzelfde gekoppelde pad worden overgeslagen; verwijder de titel eerst uit de bibliotheek om die opnieuw te scannen.
 
 Ondersteunde video: mkv, mp4, avi, m4v, wmv, mov, ts, m2ts, mpg, mpeg, webm, iso, vob, m2v, flv, divx. Samples en trailers worden overgeslagen. MKV heeft vaak geen EXIF; dan blijven map en bestandsnaam leidend. JPEG-EXIF, QuickTime (`©nam`, `©day`) en Matroska-tags (`TITLE`, `DATE`, `COMMENT`) worden wel uit het bestand gelezen.

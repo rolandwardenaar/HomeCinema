@@ -11,6 +11,7 @@ namespace HomeCinema.Components.Pages
         private (int Titles, int Files)? saved;
         private string? error;
         private bool saving;
+        private bool backlogSaved;
         private bool disposed;
 
         private sealed class SearchInput
@@ -117,8 +118,45 @@ namespace HomeCinema.Components.Pages
                 Reload();
         }
 
+        private async Task MoveToBacklogAsync(GroupEntry row)
+        {
+            var input = InputFor(row);
+            if (input.Busy || saving)
+                return;
+            int? year = null;
+            if (!string.IsNullOrWhiteSpace(input.Year))
+            {
+                if (!int.TryParse(input.Year.Trim(), out var parsed) || parsed is < 1888 or > 2100)
+                {
+                    input.Message = "Vul een geldig jaar in, of laat het leeg.";
+                    return;
+                }
+                year = parsed;
+            }
+
+            input.Busy = true;
+            input.Message = null;
+            try
+            {
+                await Workflow.MoveToBacklogAsync(row.Key, Backlog, input.Query, year, lifetime.Token);
+                backlogSaved = true;
+                Reload();
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                input.Message = $"Opslaan in backlog mislukt: {ex.Message}";
+            }
+            finally
+            {
+                input.Busy = false;
+            }
+        }
+
         private async Task Save()
         {
+            if (saving || rows.Any(row => InputFor(row).Busy))
+                return;
             saving = true;
             error = null;
             try
